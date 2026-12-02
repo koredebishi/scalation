@@ -190,6 +190,19 @@ end PeMSDataHelper
  *  Every output is checked for 205 rows and no blank cell; a short row or a blank
  *  stops the extraction. Source: eaton-corridor/{3rdData,10thData,17thData}.
  *
+ *  A second copy at 15-minute resolution, the bin and span of the US-101 corridors
+ *  (48 rows, 06:00-17:45), is written next to it, same file names and columns:
+ *
+ *      data/Mainline_VDS_I210W_Pasadena_15min/<day>/N-<VDS>ML.csv
+ *      data/Ramps_VDS_I210W_Pasadena_15min/<day>/N-<VDS>OR.csv | FR.csv
+ *
+ *  Each 15-minute row is built from three consecutive 5-minute rows (06:00, 06:05,
+ *  06:10 -> 06:00): every flow column is the sum of the three counts; every speed
+ *  column is the mean of the three speeds weighted by the flow column just before
+ *  it (lane speed by lane flow, station speed by total flow), i.e. the mean speed
+ *  of the vehicles counted; if the three counts are all zero the plain mean is
+ *  used. Rows after 17:55 are dropped. The 5-minute files are kept unchanged.
+ *
  *  > runMain scalation.simulation.process.config.extractI210WPasadena
  */
 @main def extractI210WPasadena (): Unit =
@@ -199,7 +212,11 @@ end PeMSDataHelper
     val source = DATA_DIR + "WSC-Pems-Data-Eaton-Fire" + ⁄ + "data-eaton" + ⁄ + "pems" + ⁄ + "eaton-corridor" + ⁄
     val mlDir  = DATA_DIR + "Mainline_VDS_I210W_Pasadena" + ⁄
     val rpDir  = DATA_DIR + "Ramps_VDS_I210W_Pasadena" + ⁄
-    val N_BINS = 205                                                          // 06:00 .. 23:00 at 5 min
+    val mlDir15 = DATA_DIR + "Mainline_VDS_I210W_Pasadena_15min" + ⁄
+    val rpDir15 = DATA_DIR + "Ramps_VDS_I210W_Pasadena_15min" + ⁄
+    val N_BINS  = 205                                                         // 06:00 .. 23:00 at 5 min
+    val PER_BIN = 3                                                           // 5-min rows per 15-min row
+    val N_OUT   = 48                                                          // 06:00 .. 17:45 at 15 min
 
     val days = Array (("3rdData",  "2024_12_03", "2024-12-03"),
                       ("10thData", "2024_12_10", "2024-12-10"),
@@ -240,7 +257,31 @@ end PeMSDataHelper
         }
     end detectorRows
 
+    /** Fold 5-minute lines into 15-minute lines: flows summed, speeds flow-weighted.
+     *  @param lines      the 5-minute lines "HH:MM,v1,v2,..." in time order
+     *  @param speedCols  the speed columns; each is weighted by the column before it
+     */
+    def toFifteen (lines: Array [String], speedCols: Set [Int]): Array [String] =
+        require (lines.length >= N_OUT * PER_BIN, s"${lines.length} rows, need ${N_OUT * PER_BIN}")
+        lines.take (N_OUT * PER_BIN).grouped (PER_BIN).map { trio =>
+            val rows = trio.map (_.split (","))
+            val cols = rows.head.indices.map { c =>
+                if c == 0 then rows.head(0)                                       // time of the first row
+                else
+                    val x = rows.map (r => r(c).toDouble)
+                    if speedCols contains c then
+                        val w = rows.map (r => r(c - 1).toDouble)                 // weight = the flow just before
+                        val v = if w.sum > 0.0 then (x zip w).map ((xi, wi) => xi * wi).sum / w.sum else x.sum / x.length
+                        f"$v%.1f"
+                    else x.sum.toInt.toString                                     // flow: sum of counts
+            }
+            cols.mkString (",")
+        }.toArray
+    end toFifteen
+
     def writeLines (path: String, lines: Array [String]): Unit =
+        val parent = new java.io.File (path).getParentFile
+        if parent != null && ! parent.exists () then parent.mkdirs ()
         val out = new PrintWriter (path)
         try lines.foreach (out.println) finally out.close ()
         println (s"wrote ${lines.length} rows -> $path")
@@ -251,11 +292,16 @@ end PeMSDataHelper
         val ml   = readCsv (base + "_ML_HV.csv")
         val or   = readCsv (base + "_OR.csv")
         val fr   = readCsv (base + "_FR.csv")
+        val mlSpeedCols = Set (2, 4, 6, 8, 10, 12)                                  // avg speed, lane1..5 speed
         for (n, vds, name) <- mainline do
-            writeLines (s"$mlDir$day${⁄}$n-${vds}ML.csv", detectorRows (ml, vds, "ML", mlCols))
+            val lines = detectorRows (ml, vds, "ML", mlCols)
+            writeLines (s"$mlDir$day${⁄}$n-${vds}ML.csv", lines)
+            writeLines (s"$mlDir15$day${⁄}$n-${vds}ML.csv", toFifteen (lines, mlSpeedCols))
         for (n, vds, kind, name) <- ramps do
             val table = if kind == "OR" then or else fr
-            writeLines (s"$rpDir$day${⁄}$n-$vds$kind.csv", detectorRows (table, vds, kind, rpCols))
+            val lines = detectorRows (table, vds, kind, rpCols)
+            writeLines (s"$rpDir$day${⁄}$n-$vds$kind.csv", lines)
+            writeLines (s"$rpDir15$day${⁄}$n-$vds$kind.csv", toFifteen (lines, Set ()))
     end for
     println ("extractI210WPasadena: done")
 end extractI210WPasadena

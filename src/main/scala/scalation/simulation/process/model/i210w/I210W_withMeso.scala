@@ -82,7 +82,7 @@ class I210W_withMeso (name: String = "I210W_withMeso", reps: Int = 1,
     private val offJuncs    = network.ramps.filter (_.mode == config.RampMode.Off).map (_.joinSegment).toArray   // [2, 4, 9]
 
     private val nt = I210WConfig.N_BINS
-    override val rowTimeSlice: Double = demand.window.binSeconds   // the data's bin: 300 s here; VSource, Recorder and setTime follow it
+    override val rowTimeSlice: Double = demand.window.binSeconds   // the data's bin: 900 s here; VSource, Recorder and setTime follow it
 
     private val mainlineArrivalSources = builder.mainlineArrivalSources
     private val rampArrivalSources     = builder.rampArrivalSources
@@ -179,7 +179,6 @@ class I210W_withMeso (name: String = "I210W_withMeso", reps: Int = 1,
     case class Car () extends Vehicle ("c", this):
 
         private var inMicro = false                          // true while the car is in a micro pathway
-
         override def act (): Unit =
             if subtype < numLanes then                           // mainline entry, subtype = lane
                 laneID = subtype
@@ -196,7 +195,9 @@ class I210W_withMeso (name: String = "I210W_withMeso", reps: Int = 1,
          *  `driveSegments` joins the micro pathway when a micro segment comes next.
          */
         private def driveHighway (joinSeg: Int): Unit =
-            if joinSeg > 0 then junc(joinSeg).jump ()            // wait at the merge junction first
+            if joinSeg > 0 then
+                junc(joinSeg).jump ()                            // wait at the merge junction first
+            end if
             var seg    = joinSeg
             var exited = false
             var r      = offJuncs.indexWhere (_ > joinSeg)
@@ -234,7 +235,7 @@ class I210W_withMeso (name: String = "I210W_withMeso", reps: Int = 1,
                         route.pathway(laneID).joinAt (this, carAhead, seg)
                         inMicro = true
                     end if
-                    route.driveSegmentSimple (this, seg)         // SIMPLE: ramp-lane rule (Route.rampLaneMove)
+                    route.driveSegmentSimple (this, seg)         // SIMPLE: rule 1, then ramp rule 2 (as DD, Redwood)
                 end if
                 if junc(seg + 1).name.startsWith ("sensor") then
                     if route.mesoSegs.contains (seg) then

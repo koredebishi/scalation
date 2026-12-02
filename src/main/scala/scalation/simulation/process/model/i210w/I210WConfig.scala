@@ -9,7 +9,7 @@
  *           configuration: topology, demand, real segment lengths, screen
  *           coordinates and off-ramp exit fractions.  Built on the
  *           `RedwoodCreekConfig` pattern for 5 lanes, 3 on-ramps and 3 off-ramps,
- *           5-minute PeMS bins, and one data folder per day.
+ *           15-minute PeMS bins (folded from the 5-minute Eaton dump), and one data folder per day.
  */
 
 package scalation
@@ -116,19 +116,21 @@ object I210WConfig:
     )
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    // Time and data: 5-minute bins, 06:00-23:00, one folder per day
+    // Time and data: 15-minute bins, 06:00-17:45 (48 rows, as Donald Doyle and Redwood), one folder per day.
+    // Built by extractI210WPasadena from the 5-minute Eaton dump; the 5-minute files stay in the
+    // folders without the _15min suffix.
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
-    val BIN_SECONDS = 300.0
-    val N_BINS      = 205
+    val BIN_SECONDS = 900.0
+    val N_BINS      = 48
     val window: TimeWindow     = TimeWindow (startRow = 0, endRow = N_BINS, binSeconds = BIN_SECONDS)
     val layout: ColumnLayout   = PeMSDataLoader.I210_MainlineLayout            // time, total, avg, 5 flow/speed pairs
 
     val DAYS = Array ("2024-12-03", "2024-12-10", "2024-12-17")
     val DEFAULT_DAY = "2024-12-03"                          // calibration day; the other two are held out
 
-    def mainlineDir (day: String): String = s"Mainline_VDS_I210W_Pasadena/$day"
-    def rampDir (day: String): String     = s"Ramps_VDS_I210W_Pasadena/$day"
+    def mainlineDir (day: String): String = s"Mainline_VDS_I210W_Pasadena_15min/$day"
+    def rampDir (day: String): String     = s"Ramps_VDS_I210W_Pasadena_15min/$day"
 
     val mainlineFiles = List ("1-717649ML.csv", "2-717644ML.csv", "3-717642ML.csv", "4-717637ML.csv")
     val onRampFiles   = List ("1-716594OR.csv", "2-716592OR.csv", "3-716591OR.csv")      // network.ramps On order
@@ -146,7 +148,7 @@ object I210WConfig:
         layout   = layout)
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    /** Exit fraction per 5-min row for cars in the outer lane (L5) at each off-ramp,
+    /** Exit fraction per 15-min row for cars in the outer lane (L5) at each off-ramp,
      *  p_r(k) = FR_r(k) / S_up_L5(k), with S_up the last detector upstream of the
      *  diverge: S1 for the Sierra Madre and San Gabriel off-ramps, S3 for Allen.
      *  On 2024-12-10 the median share is 0.28-0.38 and only one bin of one ramp

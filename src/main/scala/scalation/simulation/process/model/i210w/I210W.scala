@@ -6,7 +6,7 @@
  *  @see     LICENSE (MIT style license file).
  *
  *  @note    I210W: I-210 Westbound Pasadena corridor, microscopic (5 lanes,
- *           3 on-ramps, 3 off-ramps, 5-minute PeMS bins).  Copied from
+ *           3 on-ramps, 3 off-ramps, 15-minute PeMS bins).  Copied from
  *           RedwoodCreek101 and generalised to several off-ramps.  Segment
  *           lengths are the real GPS distances from `I210WConfig`, not the
  *           drawn lengths.
@@ -75,9 +75,9 @@ class I210W (name: String = "I210W", reps: Int = 1,
     private val offJuncs    = network.ramps.filter (_.mode == config.RampMode.Off).map (_.joinSegment).toArray
                                                                // [2, 4, 9]  off-ramp diverge junctions
 
-    // Time: 205 five-minute rows, 06:00-23:00
+    // Time: 48 fifteen-minute rows, 06:00-17:45 (I210WConfig.N_BINS)
     private val nt = I210WConfig.N_BINS
-    override val rowTimeSlice: Double = demand.window.binSeconds   // the data's bin: 300 s here; VSource, Recorder and setTime follow it
+    override val rowTimeSlice: Double = demand.window.binSeconds   // the data's bin: 900 s here; VSource, Recorder and setTime follow it
 
     private val mainlineArrivalSources = builder.mainlineArrivalSources   // 5 sources, one per lane
     private val rampArrivalSources     = builder.rampArrivalSources       // 3 sources, one per on-ramp
@@ -231,7 +231,7 @@ class I210W (name: String = "I210W", reps: Int = 1,
         private def driveSegments (from: Int, to: Int): Unit =
             cfor (from, to) { seg =>
                 if seg == 0 then route.pathway(laneID).seg(seg).move ()   // warm-up: keep the PeMS lane up to sensor 1
-                else route.driveSegmentSimple (this, seg)                 // SIMPLE: ramp-lane rule (Route.rampLaneMove)
+                else route.driveSegmentSimple (this, seg)                     // SIMPLE: rule 1, then ramp rule 2 (as DD, Redwood)
                 if junc(seg + 1).name.startsWith ("sensor") then
                     junc(seg + 1).jump ()
             }

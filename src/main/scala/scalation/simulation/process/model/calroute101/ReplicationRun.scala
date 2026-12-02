@@ -56,6 +56,8 @@ private val METRICS = Array (
     ("rmse",        "RMSE",        2, "sqrt (SSE / n) over all cells"),
     ("series_rmse", "Series RMSE", 2, "sqrt (sum_t (obs_t - sim_t)^2 / T) of the station series: lane sum (flow) or flow-weighted lane mean (speed)"),
     ("nrmse",       "NRMSE (%)",   2, "100 * Series RMSE / mean_t (observed station series)"),
+    ("nmae",        "NMAE (%)",    2, "100 * MAE / mean over cells of the observed (per-cell MAE over per-cell mean)"),
+    ("skill",       "Skill",       4, "1 - MSE / MSE_naive over all cells; naive = previous bin of the observed lane (1 perfect, 0 no better than the last bin, < 0 worse)"),
     ("smape",       "sMAPE (%)",   2, "100 * mean over cells of 2 |obs - sim| / (|obs| + |sim|)"),
     ("pems_mean",   "PeMS mean",   2, "mean_t (observed station series); the same in every replication, so printed alone"),
     ("sim_mean",    "Sim mean",    2, "mean_t (simulated station series)"))
@@ -64,6 +66,8 @@ private val METRICS = Array (
 private val LANE_FORMULA = Map (
     "series_rmse" -> "RMSE (a lane is its own series)",
     "nrmse"       -> "100 * RMSE / mean_t (observed lane)",
+    "nmae"        -> "100 * MAE / mean_t (observed lane)",
+    "skill"       -> "1 - MSE / MSE_naive of the lane; naive = previous bin of the observed lane",
     "pems_mean"   -> "mean_t (observed lane); the same in every replication, so printed alone",
     "sim_mean"    -> "mean_t (simulated lane)")
 
@@ -132,12 +136,15 @@ end repsRedwood
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 /** Replications for I-210 Westbound Pasadena, written to log/simulation/pads_reps/i210w/<day>.
- *  Calibration day is `I210WConfig.DEFAULT_DAY`; the other two days are held out.
+ *  With no argument the calibration day `I210WConfig.DEFAULT_DAY` runs, as the other
+ *  corridors do; the other two days are held out and run only when named.
+ *  (A `@main` default value is not applied under sbt runMain, hence the varargs.)
  *  > runMain scalation.simulation.process.model.calroute101.repsI210W
  *  > runMain scalation.simulation.process.model.calroute101.repsI210W 2024-12-10
- *  @param day  the PeMS data folder (one of `I210WConfig.DAYS`)
+ *  @param args  optional: the PeMS data folder (one of `I210WConfig.DAYS`)
  */
-@main def repsI210W (day: String = I210WConfig.DEFAULT_DAY): Unit =
+@main def repsI210W (args: String*): Unit =
+    val day = args.headOption.getOrElse (I210WConfig.DEFAULT_DAY)
     require (I210WConfig.DAYS.contains (day), s"unknown day $day, expected one of ${I210WConfig.DAYS.mkString (", ")}")
     runReplications (s"i210w/$day", DynamicsConfig.idmDefault, Seq (
         "micro" -> (() => new I210W (reps = REPS, animating = false, day = day)),
@@ -301,7 +308,7 @@ private class ReplicationResults (val label: String):
     private def writeMetrics (folder: String, binMinutes: Double): Unit =
         val corridor = folder.stripPrefix ("pads_reps/").replace ('/', ' ')
         def cells (m: MacroMetrics): Array [Double] =                           // METRICS order
-            Array (m.r2, m.mae, m.rmse, m.seriesRmse, m.nrmse, m.smape, m.mean, m.simMean)
+            Array (m.r2, m.mae, m.rmse, m.seriesRmse, m.nrmse, m.nmae, m.skill, m.smape, m.mean, m.simMean)
 
         // mean, sd and half-width of each metric over the replications
         def summarize (pick: ValidationResult => MacroMetrics): Array [SimulationMetricSummary] =

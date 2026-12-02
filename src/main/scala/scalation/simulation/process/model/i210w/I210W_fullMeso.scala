@@ -76,7 +76,7 @@ class I210W_fullMeso (name: String = "I210W_fullMeso", reps: Int = 1,
     private val offJuncs    = network.ramps.filter (_.mode == config.RampMode.Off).map (_.joinSegment).toArray   // [2, 4, 9]
 
     private val nt = I210WConfig.N_BINS
-    override val rowTimeSlice: Double = demand.window.binSeconds   // the data's bin: 300 s here; VSource, Recorder and setTime follow it
+    override val rowTimeSlice: Double = demand.window.binSeconds   // the data's bin: 900 s here; VSource, Recorder and setTime follow it
 
     private val mainlineArrivalSources = builder.mainlineArrivalSources
     private val rampArrivalSources     = builder.rampArrivalSources
@@ -182,7 +182,9 @@ class I210W_fullMeso (name: String = "I210W_fullMeso", reps: Int = 1,
 
         /** Drive from `joinSeg` to the sink, leaving at an off-ramp with its exit fraction. */
         private def driveHighway (joinSeg: Int): Unit =
-            if joinSeg > 0 then junc(joinSeg).jump ()            // wait at the merge junction first
+            if joinSeg > 0 then
+                junc(joinSeg).jump ()                            // wait at the merge junction first
+            end if
             var seg    = joinSeg
             var exited = false
             var r      = offJuncs.indexWhere (_ > joinSeg)

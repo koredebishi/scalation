@@ -29,14 +29,20 @@ import scala.math.{abs, sqrt}
  *  @param rmse    Root Mean Squared Error
  *  @param mean    Mean of observed (PeMS) values
  *  @param nrmse   Normalized RMSE (as percentage, *100)
+ *  @param nmae    Normalized MAE (as percentage, *100): the per-cell MAE over the observed
+ *                 per-cell mean (station) or the lane MAE over the observed lane mean (lane),
+ *                 so numerator and denominator are on the same scale
+ *  @param skill   Skill score 1 - MSE / MSE_naive, where the naive prediction of a bin is the
+ *                 previous bin of the observed lane (the reference `Fit.mase` uses); 1 = perfect,
+ *                 0 = no better than carrying the last PeMS bin forward, < 0 = worse
  *  @param smape   Symmetric Mean Absolute Percentage Error
  *  @param simMean Mean of simulated values, computed the same way as `mean`
  *  @param seriesRmse RMSE between the observed and simulated station series over the
  *                    time rows (flow: lane sum; speed: flow-weighted lane mean); for a
  *                    single lane it equals `rmse`
  */
-case class MacroMetrics (r2: Double, mae: Double, rmse: Double, mean: Double, nrmse: Double, smape: Double,
-                         simMean: Double, seriesRmse: Double)
+case class MacroMetrics (r2: Double, mae: Double, rmse: Double, mean: Double, nrmse: Double, nmae: Double,
+                         skill: Double, smape: Double, simMean: Double, seriesRmse: Double)
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 /** The `SensorValidation` case class holds validation results for one sensor.
@@ -97,6 +103,22 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
     private val fitM = new FitM {}
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Mean squared error of the naive prediction "this bin = previous bin" of an
+     *  observed series: the reference of the skill score (the same reference as
+     *  `Fit.mase`, with squared instead of absolute errors).
+     *  @param y  the observed series over the time bins
+     */
+    private def naiveMSE (y: VectorD): Double =
+        var sum = 0.0
+        cfor (1, y.dim) { t => val d = y(t) - y(t-1); sum += d * d }
+        sum / (y.dim - 1)
+    end naiveMSE
+
+    /** Skill score 1 - mse / mseNaive; NaN when the observed series never changes. */
+    private def skillOf (mse: Double, mseNaive: Double): Double =
+        if mseNaive > 0.0 then 1.0 - mse / mseNaive else Double.NaN
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     /** Compute macro-level validation metrics for two matrices.
      *  @param sim     simulated data matrix
      *  @param obs     observed data matrix (PeMS)
@@ -155,6 +177,17 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         // `microValidation`, where a lane is its own series.
         val nrmse100 = if obsMeanTotal != 0.0 then (seriesRmse / obsMeanTotal) * 100.0 else seriesRmse * 100.0
 
+        // NMAE*100 - per-cell MAE over the observed per-cell mean (one lane over one lane);
+        // unlike NRMSE it is not a station-series error, so the denominator is `obsCellMean`,
+        // not the station total.
+        val nmae100 = if obsCellMean != 0.0 then (mae / obsCellMean) * 100.0 else mae * 100.0
+
+        // Skill - 1 - MSE / MSE_naive over all cells; every lane column has the same number
+        // of bin-to-bin steps, so the naive MSE of the station is the mean over the lanes.
+        var naiveSum = 0.0
+        cfor (0, obs.dim2) { j => naiveSum += naiveMSE (obs.col(j)) }
+        val skill = skillOf (sse / n, naiveSum / obs.dim2)
+
         // SMAPE - Symmetric Mean Absolute Percentage Error
         var smapeSum = 0.0
         cfor (0, obs.dim) { i =>
@@ -166,7 +199,7 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         }
         val smape = 100.0 * smapeSum / n
 
-        MacroMetrics(r2, mae, rmse, obsMeanTotal, nrmse100, smape, simMeanTotal, seriesRmse)
+        MacroMetrics(r2, mae, rmse, obsMeanTotal, nrmse100, nmae100, skill, smape, simMeanTotal, seriesRmse)
     end macroValidation
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
@@ -187,7 +220,9 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
             val smape = d(7)
             val obsMean = obsCol.mean
             val nrmse100 = if obsMean != 0.0 then (rmse / obsMean) * 100.0 else rmse * 100.0
-            results(lane) = MacroMetrics(r2, mae, rmse, obsMean, nrmse100, smape, simCol.mean, rmse)
+            val nmae100  = if obsMean != 0.0 then (mae / obsMean) * 100.0 else mae * 100.0
+            val skill    = skillOf (d(4), naiveMSE (obsCol))                    // d(4) = mse0
+            results(lane) = MacroMetrics(r2, mae, rmse, obsMean, nrmse100, nmae100, skill, smape, simCol.mean, rmse)
         }
         results
     end microValidation
@@ -278,36 +313,36 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
      *  @param vr  the validation result
      */
     private def printValidationReport (vr: ValidationResult): Unit =
-        println ("\n" + "=" * 248)
+        println ("\n" + "=" * 308)
         println ("MACRO-LEVEL VALIDATION (Sensor Aggregates)")
-        println ("=" * 248)
-        println (f"${"Sensor"}%-9s ${"Flow R²"}%-12s ${"Flow MAE"}%-12s ${"Flow RMSE"}%-12s ${"Flow PeMS Mean"}%-15s ${"Flow Sim Mean"}%-15s ${"Flow NRMSE*100"}%-16s ${"Flow SMAPE"}%-14s ${"Speed R²"}%-12s ${"Speed MAE"}%-12s ${"Speed RMSE"}%-12s ${"Speed PeMS Mean"}%-15s ${"Speed Sim Mean"}%-15s ${"Speed NRMSE*100"}%-16s ${"Speed SMAPE"}%-14s")
-        println ("-" * 248)
+        println ("=" * 308)
+        println (f"${"Sensor"}%-9s ${"Flow R²"}%-12s ${"Flow MAE"}%-12s ${"Flow RMSE"}%-12s ${"Flow PeMS Mean"}%-15s ${"Flow Sim Mean"}%-15s ${"Flow NRMSE*100"}%-16s ${"Flow NMAE*100"}%-15s ${"Flow Skill"}%-12s ${"Flow SMAPE"}%-14s ${"Speed R²"}%-12s ${"Speed MAE"}%-12s ${"Speed RMSE"}%-12s ${"Speed PeMS Mean"}%-15s ${"Speed Sim Mean"}%-15s ${"Speed NRMSE*100"}%-16s ${"Speed NMAE*100"}%-16s ${"Speed Skill"}%-13s ${"Speed SMAPE"}%-14s")
+        println ("-" * 308)
 
         for sv <- vr.sensors do
             val s = sv.sensorIdx + 1
             val fm = sv.flowMetrics
             val sm = sv.speedMetrics
-            println (f"$s%-9d ${fm.r2}%-12.4f ${fm.mae}%-12.2f ${fm.rmse}%-12.2f ${fm.mean}%-15.2f ${fm.simMean}%-15.2f ${fm.nrmse}%-16.2f ${fm.smape}%-14.2f ${sm.r2}%-12.4f ${sm.mae}%-12.2f ${sm.rmse}%-12.2f ${sm.mean}%-15.2f ${sm.simMean}%-15.2f ${sm.nrmse}%-16.2f ${sm.smape}%-14.2f")
+            println (f"$s%-9d ${fm.r2}%-12.4f ${fm.mae}%-12.2f ${fm.rmse}%-12.2f ${fm.mean}%-15.2f ${fm.simMean}%-15.2f ${fm.nrmse}%-16.2f ${fm.nmae}%-15.2f ${fm.skill}%-12.4f ${fm.smape}%-14.2f ${sm.r2}%-12.4f ${sm.mae}%-12.2f ${sm.rmse}%-12.2f ${sm.mean}%-15.2f ${sm.simMean}%-15.2f ${sm.nrmse}%-16.2f ${sm.nmae}%-16.2f ${sm.skill}%-13.4f ${sm.smape}%-14.2f")
         end for
-        println ("=" * 248)
+        println ("=" * 308)
 
-        println ("\n" + "=" * 258)
+        println ("\n" + "=" * 318)
         println ("MICRO-LEVEL VALIDATION (Lane Detail)")
-        println ("=" * 258)
-        println (f"${"Sensor"}%-8s ${"Lane"}%-6s ${"Flow R²"}%-12s ${"Flow MAE"}%-12s ${"Flow RMSE"}%-12s ${"Flow PeMS Mean"}%-15s ${"Flow Sim Mean"}%-15s ${"Flow NRMSE*100"}%-16s ${"Flow SMAPE"}%-14s ${"Speed R²"}%-12s ${"Speed MAE"}%-12s ${"Speed RMSE"}%-12s ${"Speed PeMS Mean"}%-15s ${"Speed Sim Mean"}%-15s ${"Speed NRMSE*100"}%-16s ${"Speed SMAPE"}%-14s")
-        println ("-" * 258)
+        println ("=" * 318)
+        println (f"${"Sensor"}%-8s ${"Lane"}%-6s ${"Flow R²"}%-12s ${"Flow MAE"}%-12s ${"Flow RMSE"}%-12s ${"Flow PeMS Mean"}%-15s ${"Flow Sim Mean"}%-15s ${"Flow NRMSE*100"}%-16s ${"Flow NMAE*100"}%-15s ${"Flow Skill"}%-12s ${"Flow SMAPE"}%-14s ${"Speed R²"}%-12s ${"Speed MAE"}%-12s ${"Speed RMSE"}%-12s ${"Speed PeMS Mean"}%-15s ${"Speed Sim Mean"}%-15s ${"Speed NRMSE*100"}%-16s ${"Speed NMAE*100"}%-16s ${"Speed Skill"}%-13s ${"Speed SMAPE"}%-14s")
+        println ("-" * 318)
 
         for sv <- vr.sensors do
             cfor (0, nLanes) { l =>
                 val fm = sv.flowMicro(l)
                 val sm = sv.speedMicro(l)
                 val label = if l == 0 then s"${sv.sensorIdx + 1}" else ""
-                println (f"$label%-8s ${l + 1}%-6d ${fm.r2}%-12.4f ${fm.mae}%-12.2f ${fm.rmse}%-12.2f ${fm.mean}%-15.2f ${fm.simMean}%-15.2f ${fm.nrmse}%-16.2f ${fm.smape}%-14.2f ${sm.r2}%-12.4f ${sm.mae}%-12.2f ${sm.rmse}%-12.2f ${sm.mean}%-15.2f ${sm.simMean}%-15.2f ${sm.nrmse}%-16.2f ${sm.smape}%-14.2f")
+                println (f"$label%-8s ${l + 1}%-6d ${fm.r2}%-12.4f ${fm.mae}%-12.2f ${fm.rmse}%-12.2f ${fm.mean}%-15.2f ${fm.simMean}%-15.2f ${fm.nrmse}%-16.2f ${fm.nmae}%-15.2f ${fm.skill}%-12.4f ${fm.smape}%-14.2f ${sm.r2}%-12.4f ${sm.mae}%-12.2f ${sm.rmse}%-12.2f ${sm.mean}%-15.2f ${sm.simMean}%-15.2f ${sm.nrmse}%-16.2f ${sm.nmae}%-16.2f ${sm.skill}%-13.4f ${sm.smape}%-14.2f")
             }
-            if sv.sensorIdx < nSensors - 1 then println ("-" * 258)
+            if sv.sensorIdx < nSensors - 1 then println ("-" * 318)
         end for
-        println ("=" * 258)
+        println ("=" * 318)
 
         println ("\n" + "=" * 60)
         println ("SUMMARY")
@@ -401,36 +436,36 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         val vr = validate()
         val writer = new EasyWriter ("simulation", filename)
         
-        writer.println ("=" * 248)
+        writer.println ("=" * 308)
         writer.println ("MACRO-LEVEL VALIDATION (Sensor Aggregates)")
-        writer.println ("=" * 248)
-        writer.println (f"${"Sensor"}%-9s ${"Flow R²"}%-12s ${"Flow MAE"}%-12s ${"Flow RMSE"}%-12s ${"Flow PeMS Mean"}%-15s ${"Flow Sim Mean"}%-15s ${"Flow NRMSE*100"}%-16s ${"Flow SMAPE"}%-14s ${"Speed R²"}%-12s ${"Speed MAE"}%-12s ${"Speed RMSE"}%-12s ${"Speed PeMS Mean"}%-15s ${"Speed Sim Mean"}%-15s ${"Speed NRMSE*100"}%-16s ${"Speed SMAPE"}%-14s")
-        writer.println ("-" * 248)
+        writer.println ("=" * 308)
+        writer.println (f"${"Sensor"}%-9s ${"Flow R²"}%-12s ${"Flow MAE"}%-12s ${"Flow RMSE"}%-12s ${"Flow PeMS Mean"}%-15s ${"Flow Sim Mean"}%-15s ${"Flow NRMSE*100"}%-16s ${"Flow NMAE*100"}%-15s ${"Flow Skill"}%-12s ${"Flow SMAPE"}%-14s ${"Speed R²"}%-12s ${"Speed MAE"}%-12s ${"Speed RMSE"}%-12s ${"Speed PeMS Mean"}%-15s ${"Speed Sim Mean"}%-15s ${"Speed NRMSE*100"}%-16s ${"Speed NMAE*100"}%-16s ${"Speed Skill"}%-13s ${"Speed SMAPE"}%-14s")
+        writer.println ("-" * 308)
 
         for sv <- vr.sensors do
             val s = sv.sensorIdx + 1
             val fm = sv.flowMetrics
             val sm = sv.speedMetrics
-            writer.println (f"$s%-9d ${fm.r2}%-12.4f ${fm.mae}%-12.2f ${fm.rmse}%-12.2f ${fm.mean}%-15.2f ${fm.simMean}%-15.2f ${fm.nrmse}%-16.2f ${fm.smape}%-14.2f ${sm.r2}%-12.4f ${sm.mae}%-12.2f ${sm.rmse}%-12.2f ${sm.mean}%-15.2f ${sm.simMean}%-15.2f ${sm.nrmse}%-16.2f ${sm.smape}%-14.2f")
+            writer.println (f"$s%-9d ${fm.r2}%-12.4f ${fm.mae}%-12.2f ${fm.rmse}%-12.2f ${fm.mean}%-15.2f ${fm.simMean}%-15.2f ${fm.nrmse}%-16.2f ${fm.nmae}%-15.2f ${fm.skill}%-12.4f ${fm.smape}%-14.2f ${sm.r2}%-12.4f ${sm.mae}%-12.2f ${sm.rmse}%-12.2f ${sm.mean}%-15.2f ${sm.simMean}%-15.2f ${sm.nrmse}%-16.2f ${sm.nmae}%-16.2f ${sm.skill}%-13.4f ${sm.smape}%-14.2f")
         end for
-        writer.println ("=" * 248)
+        writer.println ("=" * 308)
 
-        writer.println ("\n" + "=" * 258)
+        writer.println ("\n" + "=" * 318)
         writer.println ("MICRO-LEVEL VALIDATION (Lane Detail)")
-        writer.println ("=" * 258)
-        writer.println (f"${"Sensor"}%-8s ${"Lane"}%-6s ${"Flow R²"}%-12s ${"Flow MAE"}%-12s ${"Flow RMSE"}%-12s ${"Flow PeMS Mean"}%-15s ${"Flow Sim Mean"}%-15s ${"Flow NRMSE*100"}%-16s ${"Flow SMAPE"}%-14s ${"Speed R²"}%-12s ${"Speed MAE"}%-12s ${"Speed RMSE"}%-12s ${"Speed PeMS Mean"}%-15s ${"Speed Sim Mean"}%-15s ${"Speed NRMSE*100"}%-16s ${"Speed SMAPE"}%-14s")
-        writer.println ("-" * 258)
+        writer.println ("=" * 318)
+        writer.println (f"${"Sensor"}%-8s ${"Lane"}%-6s ${"Flow R²"}%-12s ${"Flow MAE"}%-12s ${"Flow RMSE"}%-12s ${"Flow PeMS Mean"}%-15s ${"Flow Sim Mean"}%-15s ${"Flow NRMSE*100"}%-16s ${"Flow NMAE*100"}%-15s ${"Flow Skill"}%-12s ${"Flow SMAPE"}%-14s ${"Speed R²"}%-12s ${"Speed MAE"}%-12s ${"Speed RMSE"}%-12s ${"Speed PeMS Mean"}%-15s ${"Speed Sim Mean"}%-15s ${"Speed NRMSE*100"}%-16s ${"Speed NMAE*100"}%-16s ${"Speed Skill"}%-13s ${"Speed SMAPE"}%-14s")
+        writer.println ("-" * 318)
 
         for sv <- vr.sensors do
             cfor (0, nLanes) { l =>
                 val fm = sv.flowMicro(l)
                 val sm = sv.speedMicro(l)
                 val label = if l == 0 then s"${sv.sensorIdx + 1}" else ""
-                writer.println (f"$label%-8s ${l + 1}%-6d ${fm.r2}%-12.4f ${fm.mae}%-12.2f ${fm.rmse}%-12.2f ${fm.mean}%-15.2f ${fm.simMean}%-15.2f ${fm.nrmse}%-16.2f ${fm.smape}%-14.2f ${sm.r2}%-12.4f ${sm.mae}%-12.2f ${sm.rmse}%-12.2f ${sm.mean}%-15.2f ${sm.simMean}%-15.2f ${sm.nrmse}%-16.2f ${sm.smape}%-14.2f")
+                writer.println (f"$label%-8s ${l + 1}%-6d ${fm.r2}%-12.4f ${fm.mae}%-12.2f ${fm.rmse}%-12.2f ${fm.mean}%-15.2f ${fm.simMean}%-15.2f ${fm.nrmse}%-16.2f ${fm.nmae}%-15.2f ${fm.skill}%-12.4f ${fm.smape}%-14.2f ${sm.r2}%-12.4f ${sm.mae}%-12.2f ${sm.rmse}%-12.2f ${sm.mean}%-15.2f ${sm.simMean}%-15.2f ${sm.nrmse}%-16.2f ${sm.nmae}%-16.2f ${sm.skill}%-13.4f ${sm.smape}%-14.2f")
             }
-            if sv.sensorIdx < nSensors - 1 then writer.println ("-" * 258)
+            if sv.sensorIdx < nSensors - 1 then writer.println ("-" * 318)
         end for
-        writer.println ("=" * 258)
+        writer.println ("=" * 318)
 
         writer.println ("\n" + "=" * 60)
         writer.println ("SUMMARY")

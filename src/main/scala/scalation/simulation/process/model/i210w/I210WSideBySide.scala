@@ -5,9 +5,10 @@
  *  @see     LICENSE (MIT style license file).
  *
  *  @note    I-210 W Pasadena side-by-side plots: PeMS vs Micro vs Meso vs Mixed.
- *           Copied from redwood101/RedwoodSideBySide and changed for 4 stations,
- *           the Pasadena PeMS files (5-minute bins) and the replication mean CSVs
- *           written by `repsI210W` (10-replication means, same layout as a run CSV).
+ *           Copied from redwood101/RedwoodSideBySide and changed for 4 stations and
+ *           the Pasadena 15-minute PeMS files.  The run files are single evaluation
+ *           runs written by `evalI210W`, `evalI210WWithMeso`, `evalI210WFullMeso`
+ *           (I210WEval.scala): paste the three run ids after each run.
  */
 
 package scalation
@@ -20,22 +21,23 @@ import scalation.mathstat.*
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 /** Files and column layout shared by the Pasadena plots.
- *  The run files are the replication means of `repsI210W 2024-12-03`.
+ *  Paste the three run files after `evalI210W`, `evalI210WWithMeso`, `evalI210WFullMeso`
+ *  (log/simulation/i210w/{micro, mixed, meso}/run_<id>_validation_data.csv).
  */
 object I210WRuns:
 
     val nLanes   = 5
     val nSensors = 4
-    val binMin   = 5.0                                          // minutes per PeMS row
+    val binMin   = 15.0                                         // minutes per PeMS row (15-min fold)
 
     // Paths are relative to DATA_DIR (data/)
     val pemsFiles = Array ("1-717649ML.csv", "2-717644ML.csv", "3-717642ML.csv", "4-717637ML.csv")   // S1..S4
-    val pemsDir   = "Mainline_VDS_I210W_Pasadena/2024-12-03/"
+    val pemsDir   = "Mainline_VDS_I210W_Pasadena_15min/2024-12-03/"
 
-    val repsDir    = "../log/simulation/pads_reps/i210w/2024-12-03/"
-    val micro_file = repsDir + "micro_mean_validation_data.csv"   // I210W
-    val meso_file  = repsDir + "meso_mean_validation_data.csv"    // I210W_fullMeso
-    val mixed_file = repsDir + "mixed_mean_validation_data.csv"   // I210W_withMeso
+    val runDir     = "../log/simulation/i210w/firstRun/"       // first single runs (coin exits, no lane table); new runs land in ../log/simulation/i210w/{micro,mixed,meso}
+    val micro_file = runDir + "micro/run_1794779968556_11f551fc-78ad-4006-832a-496e0aabcf7d_validation_data.csv"   // I210W           (evalI210W)
+    val meso_file  = runDir + "meso/run_1794780087851_f8f2efc0-a2a2-4431-bac0-136222d89cb4_validation_data.csv"    // I210W_fullMeso  (evalI210WFullMeso)
+    val mixed_file = runDir + "mixed/run_1794780057691_549ff98c-ceb1-492f-aa0a-579bb5eef6b3_validation_data.csv"   // I210W_withMeso  (evalI210WWithMeso)
 
     // PeMS columns: time, total, avg speed, then (flow, speed) per lane
     val pemsFlowCols  = VectorI (3, 5, 7, 9, 11)
@@ -57,7 +59,7 @@ import I210WRuns.*
  */
 @main def i210wFlowBySensor (): Unit =
 
-    val sensor = 3                                              // which detector to plot: 1 .. 4
+    val sensor = 2                                              // which detector to plot: 1 .. 4
 
     val readPems  = MatrixD.load (pemsDir + pemsFiles(sensor - 1))
     val readMicro = MatrixD.load (micro_file, skip = 1)         // skip the header row
@@ -70,13 +72,13 @@ import I210WRuns.*
     val mesoFlow  = readMeso(?, cols)
     val mixedFlow = readMixed(?, cols)
 
-    val time = VectorD.range (0, pemsFlow.dim) * binMin         // minutes after 6:00, one point per 5-min bin
+    val time = VectorD.range (0, pemsFlow.dim) * binMin         // minutes after 6:00, one point per 15-min bin
     val zero = new VectorD (time.dim)                           // baseline so the y-axis starts at 0
 
     for lane <- 0 until nLanes do
         new PlotM (time, MatrixD (pemsFlow(?, lane), microFlow(?, lane), mesoFlow(?, lane), mixedFlow(?, lane), zero),
                    Array ("PeMS", "Micro", "Meso", "Mixed"),
-                   s"I-210 W Sensor $sensor Lane ${lane + 1}: Flow Over Time (veh / 5 min)", lines = true)
+                   s"I-210 W Sensor $sensor Lane ${lane + 1}: Flow Over Time (veh / 15 min)", lines = true)
 
 end i210wFlowBySensor
 
@@ -87,7 +89,7 @@ end i210wFlowBySensor
  */
 @main def i210wSpeedBySensor (): Unit =
 
-    val sensor = 3                                              // which detector to plot: 1 .. 4
+    val sensor = 2                                              // which detector to plot: 1 .. 4
 
     val readPems  = MatrixD.load (pemsDir + pemsFiles(sensor - 1))
     val readMicro = MatrixD.load (micro_file, skip = 1)
@@ -100,7 +102,7 @@ end i210wFlowBySensor
     val mesoSpeed  = readMeso(?, cols)
     val mixedSpeed = readMixed(?, cols)
 
-    val time = VectorD.range (0, pemsSpeed.dim) * binMin        // minutes after 6:00, one point per 5-min bin
+    val time = VectorD.range (0, pemsSpeed.dim) * binMin        // minutes after 6:00, one point per 15-min bin
     val zero = new VectorD (time.dim)                           // baseline so the y-axis starts at 0
 
     for lane <- 0 until nLanes do
@@ -112,7 +114,7 @@ end i210wSpeedBySensor
 
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-/** Mean flow by sensor for one lane: one point per sensor (veh per 5 min).
+/** Mean flow by sensor for one lane: one point per sensor (veh per 15 min).
  *  > runMain scalation.simulation.process.model.i210w.i210wFlowProfile
  */
 @main def i210wFlowProfile (): Unit =
@@ -140,7 +142,7 @@ end i210wSpeedBySensor
     val x    = VectorD (1, 2, 3, 4)                              // sensor number along the corridor
     val zero = new VectorD (nSensors)                            // baseline so the y-axis starts at 0
     new PlotM (x, MatrixD (pems_prof, micro_prof, meso_prof, mixed_prof, zero),
-               Array ("PeMS", "Micro", "Meso", "Mixed"), s"I-210 W Lane ${lane + 1}: Mean Flow by Sensor (veh / 5 min)", lines = true)
+               Array ("PeMS", "Micro", "Meso", "Mixed"), s"I-210 W Lane ${lane + 1}: Mean Flow by Sensor (veh / 15 min)", lines = true)
 
 end i210wFlowProfile
 

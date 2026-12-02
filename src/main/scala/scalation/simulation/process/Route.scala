@@ -261,7 +261,7 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
      *  @param target  the lane it wants to move into
      *  @param seg     the segment it is on
      */
-    private def gapsClear (car: Vehicle, target: Int, seg: Int): Boolean =
+    def gapsClear (car: Vehicle, target: Int, seg: Int): Boolean =
         val toPath    = pathway(target)
         val pos       = car.corridorPos                               // same frame in every lane
         val safe      = toPath.seg(seg).safetydist                    // 20 m
