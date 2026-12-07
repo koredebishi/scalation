@@ -254,12 +254,14 @@ class RedwoodCreek101_withMeso (name: String = "RedwoodCreek101_withMeso", reps:
             end if
         end driveHighway
 
-        /** Drive segments [from, to): meso links or micro pathway, counting at each PeMS sensor junction. */
+        /** Drive segments [from, to): meso links or micro pathway, counting at each PeMS sensor junction.
+         *  A ramp car never changes lane: it stays in L5 up to sensor5, the last sensor (as micro).
+         */
         private def driveSegments (from: Int, to: Int): Unit =
             cfor (from, to) { seg =>
                 if route.mesoSegs.contains (seg) then    // Meso link for this segment
                     leaveMicro ()                        // leave the micro lane BEFORE choosing a lane
-                    if seg > 0 then laneID = route.rampLaneMove (this, seg)   // SIMPLE ramp-lane rule (same as micro)
+                    if seg > 0 && subtype < numLanes then laneID = route.rampLaneMove (this, seg)   // ramp cars stay in L5 (same as micro)
                     route.mesoLink(laneID)(seg).move ()
                 else
                     if ! inMicro then
@@ -270,7 +272,8 @@ class RedwoodCreek101_withMeso (name: String = "RedwoodCreek101_withMeso", reps:
 
 //                  route.driveSegment (this, seg)            // MOBIL ON: lane choice + car-follow this segment
 //                  route.pathway(laneID).seg(seg).move ()    // MOBIL OFF: no lane changes (swap with the line above)
-                    route.driveSegmentSimple (this, seg)      // SIMPLE: ramp-lane rule (Route.rampLaneMove)
+                    if subtype >= numLanes then route.pathway(laneID).seg(seg).move ()   // ramp car: stays in L5
+                    else route.driveSegmentSimple (this, seg)      // SIMPLE: ramp-lane rule (Route.rampLaneMove)
                 end if
 
                 if junc(seg + 1).name.startsWith ("sensor") then

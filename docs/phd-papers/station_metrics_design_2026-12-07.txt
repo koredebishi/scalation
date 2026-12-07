@@ -1,0 +1,85 @@
+STATION-LEVEL METRICS - DESIGN NOTE (NOT IMPLEMENTED)
+Date: 2026-12-07
+Status: proposed only. No code was changed. The current metrics in SimulationReport.scala
+and ReplicationRun.scala are exactly as they were. Korede decided not to implement this
+before the 10-replication runs.
+
+------------------------------------------------------------------------------------------
+1. THE ISSUE
+------------------------------------------------------------------------------------------
+In the station (sensor) row of the validation report, the metrics are not all measured on
+the same series (SimulationReport.scala, macroValidation, lines ~118-186):
+
+  NRMSE (used in fitness)   station series: lane sum (flow) or flow-weighted lane mean (speed)
+                            -> seriesRmse (:136), nrmse100 (:161)
+  RMSE  (printed column)    average over lanes: every lane x time cell counts on its own (:154)
+  MAE                       average over lanes (:145-151)
+  NMAE                      average over lanes (:166)
+  SMAPE                     average over lanes (:176-184)
+
+So in one station row, NRMSE lets lane errors cancel (one lane high, another low), while
+MAE / RMSE / SMAPE do not. That is why NRMSE and MAE/SMAPE can rank models differently.
+
+Example (one 15-min bin, 5 lanes):
+  PeMS lanes 400, 350, 300, 300, 300  (total 1650)
+  Sim  lanes 420, 330, 280, 320, 310  (total 1660)
+  station MAE   = |1650 - 1660|                    = 10 vehicles
+  lane-avg MAE  = (20 + 20 + 20 + 20 + 10) / 5     = 18 vehicles per lane
+
+------------------------------------------------------------------------------------------
+2. PROPOSED CHANGE
+------------------------------------------------------------------------------------------
+Give the station row all four metrics on the station series, next to the existing columns.
+
+  NRMSE   already the station series      -> unchanged (fitness unchanged)
+  RMSE    seriesRmse exists, not printed  -> print it as "Station RMSE"
+  MAE     lane average only               -> add "Station MAE"
+  SMAPE   lane average only               -> add "Station SMAPE"
+
+Files:
+  SimulationReport.scala
+    - MacroMetrics (:46): add seriesMae, seriesSmape at the end.
+    - macroValidation: compute them from obsSeries / simSeries (:132-133), as seriesRmse.
+    - seriesMetrics (lane or ramp = its own series): seriesMae = mae, seriesSmape = smape,
+      as seriesRmse = rmse today.
+    - station tables (console + report file): add Station MAE, Station RMSE, Station SMAPE
+      for flow and speed; label the existing columns "Lane-avg MAE" etc.
+  ReplicationRun.scala
+    - METRICS (:53), LANE_FORMULA (:66), value array (:311): add series_mae, series_smape
+      (series_rmse and nrmse are already there).
+
+Kept: all existing columns, R2, skill, lane table, fitness.
+Removed: nothing.
+Derived, not stored: computed from series already in memory.
+Note: station-level SMAPE/MAE for flow are mostly set by the demand input (PeMS at S1 and
+the ramps), so they separate the models very little; station speed and lane-level metrics
+separate them more.
+
+------------------------------------------------------------------------------------------
+3. ONE-OFF NUMBERS (for discussion only, NOT from the Scala report)
+------------------------------------------------------------------------------------------
+Computed by hand on 2026-12-06 from the Dec 6 single runs with a scratch Python script
+(station_mae.py in the Claude session scratchpad, not in the repo). PeMS station means
+matched the report's "Flow PeMS Mean" at every sensor. Do not use in the paper; if needed,
+implement Section 2 so the numbers come from the code.
+
+  Corridor      Model   Flow MAE  Flow SMAPE  Speed MAE (m/s)  Speed SMAPE
+  Donald Doyle  micro    39.79      3.30          2.06            10.25
+                mixed    39.77      3.30          1.84             9.19
+                meso     39.80      3.30          2.09            10.56
+  Redwood       micro    41.55      2.64          2.65            12.02
+                mixed    41.33      2.62          2.40            11.14
+                meso     41.48      2.63          2.57            11.78
+  I-210 W       micro    73.28      4.55          4.04            22.83
+                mixed    74.62      4.61          4.08            23.32
+                meso     74.66      4.60          4.01            22.92
+
+  (Redwood and I-210 have since changed: Redwood ramp cars stay in L5; I-210 meso room
+   test in Route.canEnter. These numbers are from before those changes.)
+
+------------------------------------------------------------------------------------------
+4. IF IMPLEMENTED LATER
+------------------------------------------------------------------------------------------
+  sbt compile
+  then rerun the models / replications; check that station MAE / SMAPE match the
+  one-off numbers in Section 3 for a run made with the same code.

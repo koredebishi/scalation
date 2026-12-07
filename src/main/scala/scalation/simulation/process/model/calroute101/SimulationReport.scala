@@ -22,6 +22,8 @@ import scalation.simulation.process.config.PeMSDataHelper
 import scala.collection.mutable.ArrayBuffer
 import scala.math.{abs, sqrt}
 
+import SimulationReport.{naiveMSE, skillOf, seriesMetrics}
+
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 /** The `MacroMetrics` case class holds macro-level validation metrics per sensor.
  *  @param r2      R-squared (coefficient of determination)
@@ -99,25 +101,6 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
     // Fit object for matrix-level diagnostics
     private object TestFit extends Fit (dfr = nParams, df = nRows - nParams)
 
-    // FitM for per-lane diagnostics
-    private val fitM = new FitM {}
-
-    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    /** Mean squared error of the naive prediction "this bin = previous bin" of an
-     *  observed series: the reference of the skill score (the same reference as
-     *  `Fit.mase`, with squared instead of absolute errors).
-     *  @param y  the observed series over the time bins
-     */
-    private def naiveMSE (y: VectorD): Double =
-        var sum = 0.0
-        cfor (1, y.dim) { t => val d = y(t) - y(t-1); sum += d * d }
-        sum / (y.dim - 1)
-    end naiveMSE
-
-    /** Skill score 1 - mse / mseNaive; NaN when the observed series never changes. */
-    private def skillOf (mse: Double, mseNaive: Double): Double =
-        if mseNaive > 0.0 then 1.0 - mse / mseNaive else Double.NaN
-
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     /** Compute macro-level validation metrics for two matrices.
      *  @param sim     simulated data matrix
@@ -186,7 +169,8 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         // of bin-to-bin steps, so the naive MSE of the station is the mean over the lanes.
         var naiveSum = 0.0
         cfor (0, obs.dim2) { j => naiveSum += naiveMSE (obs.col(j)) }
-        val skill = skillOf (sse / n, naiveSum / obs.dim2)
+        val sse1  = sse - e(0).normSq                                        // drop the first bin of every lane, as naiveMSE
+        val skill = skillOf (sse1 / ((obs.dim - 1) * obs.dim2), naiveSum / obs.dim2)
 
         // SMAPE - Symmetric Mean Absolute Percentage Error
         var smapeSum = 0.0
@@ -208,24 +192,7 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
      *  @param obs  observed data matrix (PeMS)
      */
     private def microValidation (sim: MatrixD, obs: MatrixD): Array [MacroMetrics] =
-        val results = new Array [MacroMetrics] (nLanes)
-        cfor (0, nLanes) { lane =>
-            val obsCol = obs.col(lane)
-            val simCol = sim.col(lane)
-            val d = fitM.diagnose(obsCol, simCol)
-            // FitM.diagnose returns: (0)rSq, (1)sst, (2)sse, (3)sde, (4)mse0, (5)rmse, (6)mae, (7)smape, (8)m
-            val r2 = d(0)
-            val mae = d(6)
-            val rmse = d(5)
-            val smape = d(7)
-            val obsMean = obsCol.mean
-            val nrmse100 = if obsMean != 0.0 then (rmse / obsMean) * 100.0 else rmse * 100.0
-            val nmae100  = if obsMean != 0.0 then (mae / obsMean) * 100.0 else mae * 100.0
-            val skill    = skillOf (d(4), naiveMSE (obsCol))                    // d(4) = mse0
-            results(lane) = MacroMetrics(r2, mae, rmse, obsMean, nrmse100, nmae100, skill, smape, simCol.mean, rmse)
-        }
-        results
-    end microValidation
+        Array.tabulate (nLanes) (lane => seriesMetrics (obs.col(lane), sim.col(lane)))
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     /** Compute validation results against PeMS data.
@@ -497,6 +464,128 @@ object SimulationReport:
         model.getComponents.toList.flatMap (visit)
     end walkComponents
 
+    private val fitM = new FitM {}                                   // per-series diagnostics
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Mean squared error of the naive prediction "this bin = previous bin" of an
+     *  observed series: the reference of the skill score (the same reference as
+     *  `Fit.mase`, with squared instead of absolute errors).
+     *  @param y  the observed series over the time bins
+     */
+    def naiveMSE (y: VectorD): Double =
+        var sum = 0.0
+        cfor (1, y.dim) { t => val d = y(t) - y(t-1); sum += d * d }
+        sum / (y.dim - 1)
+    end naiveMSE
+
+    /** Skill score 1 - mse / mseNaive; NaN when the observed series never changes. */
+    def skillOf (mse: Double, mseNaive: Double): Double =
+        if mseNaive > 0.0 then 1.0 - mse / mseNaive else Double.NaN
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Metrics of one observed series against one simulated series over the time
+     *  bins: a mainline lane or a ramp.  NRMSE and NMAE divide by the observed mean.
+     *  @param obs  the observed (PeMS) series
+     *  @param sim  the simulated series
+     */
+    def seriesMetrics (obs: VectorD, sim: VectorD): MacroMetrics =
+        val d = fitM.diagnose (obs, sim)
+        // FitM.diagnose returns: (0)rSq, (1)sst, (2)sse, (3)sde, (4)mse0, (5)rmse, (6)mae, (7)smape, (8)m
+        val r2       = d(0)
+        val mae      = d(6)
+        val rmse     = d(5)
+        val smape    = d(7)
+        val obsMean  = obs.mean
+        val nrmse100 = if obsMean != 0.0 then (rmse / obsMean) * 100.0 else rmse * 100.0
+        val nmae100  = if obsMean != 0.0 then (mae / obsMean) * 100.0 else mae * 100.0
+        val err      = sim - obs
+        val mse1     = (err.normSq - err(0) * err(0)) / (err.dim - 1)       // bins 2..n, the same bins as naiveMSE
+        val skill    = skillOf (mse1, naiveMSE (obs))
+        MacroMetrics (r2, mae, rmse, obsMean, nrmse100, nmae100, skill, smape, sim.mean, rmse)
+    end seriesMetrics
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Export the ramp validation report: simulated ramp counts (each ramp's
+     *  recorder, summed over its lanes) against the PeMS ramp detector, per 15-min
+     *  bin.  MACRO: one row per ramp over the day.  MICRO: PeMS, Sim and Sim - PeMS
+     *  per ramp and bin.  Flow only: PeMS ramp files carry no speed.
+     *  @param model     completed model (one replication)
+     *  @param labels    ramp names for the report, in report order
+     *  @param recNames  the recorder (junction) counting each ramp
+     *  @param pems      the PeMS count series of each ramp (veh per bin)
+     *  @param onRamp    true for an on-ramp, false for an off-ramp
+     *  @param filename  the output filename (relative to log/simulation/)
+     *  @param startMin  clock time of the first bin in minutes after midnight (360 = 06:00)
+     */
+    def exportRampReport (model: process.Model, labels: Array [String], recNames: Array [String],
+                          pems: Array [VectorD], onRamp: Array [Boolean], filename: String,
+                          startMin: Int = 360): Unit =
+        val nR = labels.length
+        require (recNames.length == nR && pems.length == nR && onRamp.length == nR,
+                 "one recorder, PeMS series and type per ramp")
+        val recs = walkComponents (model).collect { case r: process.Recorder => r }
+        val rec  = recNames.map (n => recs.find (_.name == n).getOrElse (
+                       throw new IllegalArgumentException (s"no recorder named $n")))
+        val sim  = rec.map (_.getRecorderMat._1.sumVr)                  // ramp count per bin, all lanes
+        cfor (0, nR) { r =>
+            require (sim(r).dim == pems(r).dim, s"${labels(r)}: ${sim(r).dim} sim bins vs ${pems(r).dim} PeMS bins") }
+        val met  = Array.tabulate (nR) (r => seriesMetrics (pems(r), sim(r)))
+        val binS = rec(0).rowTime
+
+        def clock (i: Int): String =
+            val m = startMin + (i * binS / 60.0).toInt
+            f"${m / 60}%02d:${m % 60}%02d"
+        end clock
+
+        val writer = new EasyWriter ("simulation", filename)
+        try
+            val wM = 214
+            writer.println ("=" * wM)
+            writer.println ("MACRO-LEVEL RAMP VALIDATION (Ramp Aggregates, veh per bin)")
+            writer.println ("=" * wM)
+            writer.println (f"${"Ramp"}%-20s ${"Type"}%-5s ${"Recorder"}%-14s ${"PeMS Total"}%-11s ${"Sim Total"}%-11s ${"Diff %"}%-9s ${"Flow R²"}%-12s ${"Flow MAE"}%-10s ${"Flow RMSE"}%-10s ${"PeMS Mean"}%-10s ${"Sim Mean"}%-10s ${"NRMSE*100"}%-10s ${"NMAE*100"}%-10s ${"Skill"}%-10s ${"SMAPE"}%-8s")
+            writer.println ("-" * wM)
+            cfor (0, nR) { r =>
+                val m    = met(r)
+                val pTot = pems(r).sum
+                val sTot = sim(r).sum
+                val diff = if pTot > 0.0 then (sTot - pTot) / pTot * 100.0 else 0.0
+                val kind = if onRamp(r) then "on" else "off"
+                writer.println (f"${labels(r)}%-20s $kind%-5s ${recNames(r)}%-14s $pTot%-11.0f $sTot%-11.0f $diff%-9.2f ${m.r2}%-12.4f ${m.mae}%-10.2f ${m.rmse}%-10.2f ${m.mean}%-10.2f ${m.simMean}%-10.2f ${m.nrmse}%-10.2f ${m.nmae}%-10.2f ${m.skill}%-10.4f ${m.smape}%-8.2f")
+            }
+            writer.println ("=" * wM)
+
+            val wU = 7 + 22 * nR
+            writer.println ("\n" + "=" * wU)
+            writer.println ("MICRO-LEVEL RAMP VALIDATION (per bin, veh per bin)")
+            writer.println ("=" * wU)
+            writer.println (f"${""}%-7s" + labels.map (l => f"${l.take (20)}%-22s").mkString)
+            writer.println (f"${"Time"}%-7s" + labels.map (_ => f"${"PeMS"}%-7s${"Sim"}%-7s${"Diff"}%-8s").mkString)
+            writer.println ("-" * wU)
+            cfor (0, sim(0).dim) { i =>
+                writer.println (f"${clock (i)}%-7s" + (0 until nR).map (r =>
+                    f"${pems(r)(i)}%-7.0f${sim(r)(i)}%-7.0f${sim(r)(i) - pems(r)(i)}%-8.0f").mkString)
+            }
+            writer.println ("-" * wU)
+            writer.println (f"${"Total"}%-7s" + (0 until nR).map (r =>
+                f"${pems(r).sum}%-7.0f${sim(r).sum}%-7.0f${sim(r).sum - pems(r).sum}%-8.0f").mkString)
+            writer.println ("=" * wU)
+
+            def avgNrmse (on: Boolean): Double =
+                val sel = (0 until nR).filter (onRamp(_) == on)
+                if sel.isEmpty then Double.NaN else sel.map (met(_).nrmse).sum / sel.size
+            end avgNrmse
+
+            writer.println ("\n" + "=" * 60)
+            writer.println ("SUMMARY")
+            writer.println ("=" * 60)
+            writer.println (f"Average on-ramp NRMSE*100:  ${avgNrmse (true)}%.4f")
+            writer.println (f"Average off-ramp NRMSE*100: ${avgNrmse (false)}%.4f")
+            writer.println ("=" * 60)
+        finally writer.finish ()
+        println (s"Ramp report exported to: log/simulation/$filename")
+    end exportRampReport
+
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     /** Save lightweight accounting and all registered recorder matrices after a run.
      *  Completed count and mean travel time come from each `Sink`'s own duration
@@ -566,6 +655,22 @@ object SimulationReport:
                 val mean = if st.num > 0 then st.mean else 0.0
                 emit (f"${s.name}%-14s ${s.id}%-6d ${st.num}%-12d $mean%-20.2f")
             emit ("=" * 60)
+
+            // Lane changes as counted in Route.changeLane: each lane's laneChangeStat tallies
+            // +1 for a car arriving from the next lane in (index - 1), -1 from the next lane out.
+            val lanes = comps.collect { case p: process.Pathway => p }
+            if lanes.exists (_.laneChangeStat.num > 0) then
+                emit ("\n" + "=" * 60)
+                emit ("LANE CHANGES INTO EACH LANE (lane 0 = median side)")
+                emit ("=" * 60)
+                emit (f"${"Lane"}%-28s ${"Into"}%-8s ${"From outer"}%-11s ${"From inner"}%-11s")
+                emit ("-" * 60)
+                for p <- lanes do
+                    val st  = p.laneChangeStat
+                    val n   = st.num
+                    val net = if n > 0 then math.round (st.mean * n).toInt else 0     // sum of the +1 / -1 tallies
+                    emit (f"${p.name}%-28s $n%-8d ${(n - net) / 2}%-11d ${(n + net) / 2}%-11d")
+                emit ("=" * 60)
 
             emit ("\nNotes:")
             emit ("- Generated minus completed counts vehicles unfinished or otherwise unaccounted.")

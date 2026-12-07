@@ -252,10 +252,14 @@ class RedwoodCreek101 (name: String = "RedwoodCreek101", reps: Int = 1,
             end if
         end driveHighway
 
-        /** Drive mainline segments [from, to), counting at each PeMS sensor junction. */
+        /** Drive mainline segments [from, to), counting at each PeMS sensor junction.
+         *  A ramp car only car-follows: it stays in L5 up to sensor5, the last sensor
+         *  (PeMS: on-ramp 410095's flow is still in S4's L5, and L4 does not grow S4 -> S5).
+         */
         private def driveSegments (from: Int, to: Int): Unit =
             cfor (from, to) { seg =>
                 if seg == 0 then route.pathway(laneID).seg(seg).move ()   // warm-up: keep the PeMS lane up to sensor 1
+                else if subtype >= numLanes then route.pathway(laneID).seg(seg).move ()   // ramp car: stays in L5
 //              else route.driveSegment (this, seg)             // MOBIL ON: lane choice + car-follow this segment
 //              else route.pathway(laneID).seg(seg).move ()     // MOBIL OFF: no lane changes (swap with the line above)
                 else route.driveSegmentSimple (this, seg)       // SIMPLE: ramp-lane rule (Route.rampLaneMove)

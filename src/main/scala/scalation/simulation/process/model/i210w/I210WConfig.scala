@@ -18,6 +18,8 @@ package process
 package model
 package i210w
 
+import scala.collection.mutable.ArrayBuffer
+
 import scalation.LatLong
 import scalation.mathstat.VectorD
 import scalation.random.Erlang2S
@@ -37,8 +39,10 @@ import scalation.simulation.process.config.{ColumnLayout, MainlineSpec, NetworkC
  *             29.17   |        |       28.58    |     28.27  28.03   |       27.64   26.80
  *                  717648   716594   768927  716592              716591  764346
  *
- *  Junction indices: 0 warm_up, 1 sensor1, 2 offR_diverge1, 3 onR_merge1, 4 offR_diverge2,
- *                    5 onR_merge2, 6 sensor2, 7 sensor3, 8 onR_merge3, 9 offR_diverge3, 10 sensor4
+ *  Base junctions: 0 warm_up, 1 sensor1, 2 offR_diverge1, 3 onR_merge1, 4 offR_diverge2,
+ *                  5 onR_merge2, 6 sensor2, 7 sensor3, 8 onR_merge3, 9 offR_diverge3, 10 sensor4.
+ *  Non-counting lane-change junctions (`lc_*`, `laneEnd*`) lie between them (design
+ *  2026-12-02), so the model's junction indices come from `juncNames`, not from this list.
  *
  *  Ramp junctions that share a detector's postmile have no GPS of their own in the
  *  station map.  They are placed along the road by distance from that detector:
@@ -78,8 +82,63 @@ object I210WConfig:
     private val sgOn_gps    = along (sensor2_gps, sgOff_gps, 150.0)                 // SG on:  150 m before S2
     private val altOn_gps   = along (sensor3_gps, allenOff_gps, 150.0)              // ALT on: 150 m past S3
 
-    private val mainlineGPS = Array (warmup_gps, sensor1_gps, smOff_gps, smOn_gps, sgOff_gps, sgOn_gps,
-                                     sensor2_gps, sensor3_gps, altOn_gps, allenOff_gps, sensor4_gps)
+    /** The ramp and sensor points above, in driving order, and their junction names. */
+    private val baseGPS   = Array (warmup_gps, sensor1_gps, smOff_gps, smOn_gps, sgOff_gps, sgOn_gps,
+                                   sensor2_gps, sensor3_gps, altOn_gps, allenOff_gps, sensor4_gps)
+    private val baseNames = Array ("warm_up", "sensor1", "offR_diverge1", "onR_merge1", "offR_diverge2",
+                                   "onR_merge2", "sensor2", "sensor3", "onR_merge3", "offR_diverge3", "sensor4")
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    // Lane-change junctions and merge lanes (design 2026-12-02).  Cars change lane only
+    // at junctions, so non-counting junctions are added between the counting ones.
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+    /** Merge-lane length (m) per on-ramp, network.ramps On order.  ASSUMPTION: defaults,
+     *  not measured.  San Gabriel on is cut to 100 m so its lane ends 50 m before S2.
+     */
+    val AUX_M    = Array (200.0, 100.0, 200.0)
+    val AUX_STEP = 50.0                                     // a lane-change junction every 50 m along a merge lane
+
+    /** Extra lane-change junctions outside the merge lanes: base segment -> metres from its start. */
+    private val spreadM: Map [Int, Seq [Double]] = Map (
+        3 -> Seq (350.0, 500.0),                            // SM on   -> SG off  (706 m)
+        4 -> Seq (175.0),                                   // SG off  -> SG on   (350 m)
+        6 -> Seq (130.0, 260.0),                            // S2      -> S3      (386 m)
+        8 -> Seq (340.0),                                   // ALT on  -> Allen   (476 m)
+        9 -> (1 to 8).map (_ * 150.0))                      // Allen   -> S4     (1349 m)
+
+    /** Base junctions where an on-ramp merges (3, 5, 8), network.ramps On order. */
+    private val mergeBase = baseNames.indices.filter (b => baseNames(b).startsWith ("onR_merge")).toArray
+
+    /** Every junction in driving order: (GPS, name, base segment it lies on). */
+    private val juncList: Array [((Double, Double), String, Int)] =
+        val out = ArrayBuffer [((Double, Double), String, Int)] ()
+        for b <- baseGPS.indices do
+            out += ((baseGPS(b), baseNames(b), b))
+            if b < baseGPS.length - 1 then
+                val len = metres (baseGPS(b), baseGPS(b + 1))
+                val r   = mergeBase.indexOf (b)                                   // on-ramp merging here, -1 if none
+                val aux = if r < 0 then Seq.empty [Double]
+                          else (1 to (AUX_M(r) / AUX_STEP).round.toInt).map (_ * AUX_STEP)
+                val pts = (aux ++ spreadM.getOrElse (b, Seq.empty)).distinct.sorted.filter (d => d > 1.0 && d < len - 1.0)
+                for d <- pts do
+                    val name = if r >= 0 && d == AUX_M(r) then s"laneEnd${r + 1}" else s"lc_${b}_${d.toInt}"
+                    out += ((along (baseGPS(b), baseGPS(b + 1), d), name, b))
+            end if
+        end for
+        out.toArray
+    end juncList
+
+    private val mainlineGPS = juncList.map (_._1)
+
+    /** Junction names in driving order; only the `sensor*` junctions count. */
+    val juncNames: Array [String] = juncList.map (_._2)
+
+    /** Junction index of each base junction (base point b is the first entry with base b). */
+    private val baseJunc: Array [Int] = baseGPS.indices.map (b => juncList.indexWhere (_._3 == b)).toArray
+
+    /** Base segment each segment lies on (segment s runs from junction s to s + 1). */
+    val baseSegOf: Array [Int] = juncList.init.map (_._3)
     private val onRampGPS   = Array (smOn_gps, sgOn_gps, altOn_gps)                 // in network.ramps On order
     private val offRampGPS  = Array (smOff_gps, sgOff_gps, allenOff_gps)            // in network.ramps Off order
 
@@ -95,25 +154,65 @@ object I210WConfig:
     val network: NetworkConfig = NetworkConfig (
         mainline = MainlineSpec (
             id = "I-210-W-Pasadena",
-            segments = 10,
+            segments = juncNames.length - 1,
             lanesPerSegment = 5,
             segmentLengths = Some (segmentLengthsM)
         ),
         ramps = List (
-            RampSpec ("onramp1",  joinSegment = 3, mode = RampMode.On),    // 716594 Sierra Madre on
-            RampSpec ("onramp2",  joinSegment = 5, mode = RampMode.On),    // 716592 San Gabriel on
-            RampSpec ("onramp3",  joinSegment = 8, mode = RampMode.On),    // 716591 Altadena on
-            RampSpec ("offramp1", joinSegment = 2, mode = RampMode.Off),   // 717648 Sierra Madre off
-            RampSpec ("offramp2", joinSegment = 4, mode = RampMode.Off),   // 768927 San Gabriel off
-            RampSpec ("offramp3", joinSegment = 9, mode = RampMode.Off)    // 764346 Allen off
+            RampSpec ("onramp1",  joinSegment = baseJunc(3), mode = RampMode.On),    // 716594 Sierra Madre on
+            RampSpec ("onramp2",  joinSegment = baseJunc(5), mode = RampMode.On),    // 716592 San Gabriel on
+            RampSpec ("onramp3",  joinSegment = baseJunc(8), mode = RampMode.On),    // 716591 Altadena on
+            RampSpec ("offramp1", joinSegment = baseJunc(2), mode = RampMode.Off),   // 717648 Sierra Madre off
+            RampSpec ("offramp2", joinSegment = baseJunc(4), mode = RampMode.Off),   // 768927 San Gabriel off
+            RampSpec ("offramp3", joinSegment = baseJunc(9), mode = RampMode.Off)    // 764346 Allen off
         ),
         sensors = List (
-            SensorSpec ("sensor1", segment = 1),    // 717649
-            SensorSpec ("sensor2", segment = 6),    // 717644
-            SensorSpec ("sensor3", segment = 7),    // 717642
-            SensorSpec ("sensor4", segment = 10)    // 717637
+            SensorSpec ("sensor1", segment = baseJunc(1)),     // 717649
+            SensorSpec ("sensor2", segment = baseJunc(6)),     // 717644
+            SensorSpec ("sensor3", segment = baseJunc(7)),     // 717642
+            SensorSpec ("sensor4", segment = baseJunc(10))     // 717637
         )
     )
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    // Merge lanes and spread areas as segment indices (derived from the junction list)
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+    val ROUTE_LANES = network.mainline.lanesPerSegment + 1  // the 5 PeMS lanes plus the merge lane
+    val AUX_LANE    = ROUTE_LANES - 1                        // the merge lane, outside L5 (lane index 4)
+
+    /** Drawing position of each lane, in lane spacings: L1-L5 as the 5-lane road, the merge
+     *  lane AUX_DRAW_OFFSET outside L5, close enough that a move into L5 reads as a short step.
+     */
+    val AUX_DRAW_OFFSET = 0.3                                // 0.3 x 50 px = 15 px beside L5 (pavement is 10 px)
+    val DRAWN_SLOT: Array [Double] = Array.tabulate (ROUTE_LANES) { l =>
+        if l == AUX_LANE then (AUX_LANE - 1) + AUX_DRAW_OFFSET else l.toDouble }
+
+    // Spread and safety settings.  ASSUMPTION: starting values; dk is to be calibrated on DEFAULT_DAY.
+    val SPREAD_DK     = 5.0                                  // veh/km density difference that moves a car inward (1 car in 200 m)
+    val SPREAD_WINDOW = 200.0                                // m of lane ahead compared
+    val ZONE_UP_M     = 400.0                                // a merge influence area starts this far before the merge
+    val ZONE_DOWN_M   = 550.0                                // and ends this far past it (or at the next sensor, if sooner)
+    val B_SAFE        = 4.0                                  // m/s^2 braking nobody may exceed because of a lane change
+
+    private val mergeJunc   = mergeBase.map (baseJunc (_))
+    private val laneEndJunc = mergeJunc.indices.map (r => juncNames.indexOf (s"laneEnd${r + 1}")).toArray
+    private val juncPos     = Array.tabulate (juncNames.length) (j => (0 until j).map (segmentLengthsM(_)).sum)
+    private def nextSensor (j: Int): Int = (j + 1 until juncNames.length).find (juncNames(_).startsWith ("sensor")).get
+
+    for r <- mergeJunc.indices do
+        require (laneEndJunc(r) > mergeJunc(r) && laneEndJunc(r) < nextSensor (mergeJunc(r)),
+                 s"merge lane ${r + 1} must end after its merge and before the next counting sensor")
+
+    /** Segments on which the merge lane exists: from each merge junction to its lane end. */
+    val auxSegs: Set [Int] = mergeJunc.indices.flatMap (r => mergeJunc(r) until laneEndJunc(r)).toSet
+
+    /** Segments that start inside a merge influence area: from ZONE_UP_M before a merge to
+     *  ZONE_DOWN_M past it, never beyond the next sensor.
+     */
+    val zoneSegs: Set [Int] = mergeJunc.flatMap { m =>
+        (0 until nextSensor (m)).filter (s => juncPos(s) >= juncPos(m) - ZONE_UP_M &&
+                                              juncPos(s) <  juncPos(m) + ZONE_DOWN_M) }.toSet
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     // Time and data: 15-minute bins, 06:00-17:45 (48 rows, as Donald Doyle and Redwood), one folder per day.
@@ -173,8 +272,27 @@ object I210WConfig:
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
     private val LANE_GAP   = 50.0                       // Route's default laneGap
-    private val RAMP_LEN   = 200.0                      // drawn ramp length
-    private val RAMP_ANGLE = math.toRadians (30.0)      // angle between ramp and road
+
+    /** Animation canvas (pixels): about 2.3 px per metre of road, so a queued car (5 m long
+     *  plus a 2 m gap) is wider than its 14 px icon and a queue draws as a line.  Drawing only.
+     */
+    val CANVAS: (Int, Int) = (10500, 7000)
+
+    /** Physical length of every on- and off-ramp (m).  ASSUMPTION: the PeMS files carry no
+     *  ramp lengths.  The ramp is also drawn at this length, at the road's scale.
+     */
+    val RAMP_M = 150.0
+
+    /** Pixels per metre of the mainline drawing on a canvas of size `dims` (first to last junction). */
+    def pxPerMetre (dims: (Double, Double)): Double =
+        val main = getMainlineCoordinates (dims)
+        math.hypot (main.last._1 - main.head._1, main.last._2 - main.head._2) /
+            metres (mainlineGPS.head, mainlineGPS.last)
+    end pxPerMetre
+
+    /** Drawn ramp length (pixels): RAMP_M at the road's scale. */
+    private def rampLenPx (dims: (Double, Double)): Double = RAMP_M * pxPerMetre (dims)
+    private val RAMP_ANGLE = math.toRadians (15.0)      // angle between ramp and road: shallow
 
     /** Unit vector from p to q. */
     private def unit (p: (Double, Double), q: (Double, Double)): (Double, Double) =
@@ -191,17 +309,20 @@ object I210WConfig:
         coords.aniCoords.map (a => (a(0), a(1)))
     end getMainlineCoordinates
 
-    /** Point on the outer (rightmost) lane at mainline junction m -- Route's shift for lane numLanes-1. */
-    private def outerLaneAt (dims: (Double, Double), m: Int): (Double, Double) =
+    /** Point on lane `lane` (0 = median side) at mainline junction m -- Route's drawn
+     *  shift for that lane's drawing position (DRAWN_SLOT).
+     */
+    private def laneAt (dims: (Double, Double), m: Int, lane: Int): (Double, Double) =
         val main     = getMainlineCoordinates (dims)
         val (ux, uy) = unit (main.head, main.last)                         // corridor direction, as Route.calcShift2
-        val outer    = (network.mainline.lanesPerSegment - 1) / 2.0 * LANE_GAP
-        (main(m)._1 - uy * outer, main(m)._2 + ux * outer)
-    end outerLaneAt
+        val slots    = DRAWN_SLOT.max.floor.toInt + 1
+        val k        = ((slots - 1 - DRAWN_SLOT(lane)) - (slots - 1) / 2.0) * LANE_GAP
+        (main(m)._1 + uy * k, main(m)._2 - ux * k)
+    end laneAt
 
-    /** On-ramp end points: on the outer lane at each merge junction. */
+    /** On-ramp end points: on the merge lane (drawn just outside L5) at each merge junction. */
     def getRampCoordinates (dims: (Double, Double)): Array [(Double, Double)] =
-        onRampGPS.map (gps => outerLaneAt (dims, mainlineGPS.indexOf (gps)))
+        onRampGPS.map (gps => laneAt (dims, mainlineGPS.indexOf (gps), AUX_LANE))
     end getRampCoordinates
 
     /** VSource center position and offsets (offsets(0) mainline, then one per on-ramp). */
@@ -214,8 +335,8 @@ object I210WConfig:
         for r <- ramps.indices do
             val m        = mainlineGPS.indexOf (onRampGPS(r))              // merge junction index
             val (lx, ly) = unit (main(m - 1), main(m))                     // road direction where this ramp joins
-            val back     = RAMP_LEN * math.cos (RAMP_ANGLE)                // upstream along the road
-            val out      = RAMP_LEN * math.sin (RAMP_ANGLE)                // out to the right of travel
+            val back     = rampLenPx (dims) * math.cos (RAMP_ANGLE)        // upstream along the road
+            val out      = rampLenPx (dims) * math.sin (RAMP_ANGLE)        // out to the right of travel
             val sourceX  = ramps(r)._1 - back * lx - out * ly
             val sourceY  = ramps(r)._2 - back * ly + out * lx
             offsets(r + 1) = ((sourceX - centerPos._1).toInt, (sourceY - centerPos._2).toInt)
@@ -225,17 +346,17 @@ object I210WConfig:
 
     /** Off-ramp r start point: on the outer lane at its diverge junction. */
     def getOffRampStart (dims: (Double, Double), r: Int): (Double, Double) =
-        outerLaneAt (dims, mainlineGPS.indexOf (offRampGPS(r)))
+        laneAt (dims, mainlineGPS.indexOf (offRampGPS(r)), AUX_LANE - 1)
     end getOffRampStart
 
     /** Off-ramp r end point (where its sink sits): downstream and to the right of the diverge. */
     def getOffRampEnd (dims: (Double, Double), r: Int): (Int, Int) =
         val main     = getMainlineCoordinates (dims)
         val m        = mainlineGPS.indexOf (offRampGPS(r))                 // diverge junction index
-        val (ox, oy) = outerLaneAt (dims, m)
+        val (ox, oy) = laneAt (dims, m, AUX_LANE - 1)
         val (lx, ly) = unit (main(m), main(m + 1))                         // road direction leaving the diverge
-        val fwd      = RAMP_LEN * math.cos (RAMP_ANGLE)                    // downstream along the road
-        val out      = RAMP_LEN * math.sin (RAMP_ANGLE)                    // out to the right of travel
+        val fwd      = rampLenPx (dims) * math.cos (RAMP_ANGLE)            // downstream along the road
+        val out      = rampLenPx (dims) * math.sin (RAMP_ANGLE)            // out to the right of travel
         ((ox + fwd * lx - out * ly).toInt, (oy + fwd * ly + out * lx).toInt)
     end getOffRampEnd
 
@@ -247,11 +368,13 @@ end I210WConfig
  *  > runMain scalation.simulation.process.model.i210w.i210wConfigTest
  */
 @main def i210wConfigTest (): Unit =
-    val names = Array ("warm_up", "sensor1", "offR_diverge1", "onR_merge1", "offR_diverge2", "onR_merge2",
-                       "sensor2", "sensor3", "onR_merge3", "offR_diverge3", "sensor4")
+    val names = I210WConfig.juncNames
     val L = I210WConfig.segmentLengthsM
     println ("I-210 W Pasadena: segment lengths (m)")
-    for s <- 0 until L.dim do println (f"  seg $s%2d  ${names(s)}%-14s -> ${names(s + 1)}%-14s ${L(s)}%7.1f m")
+    for s <- 0 until L.dim do
+        val tag = (if I210WConfig.auxSegs.contains (s) then " merge lane" else "") +
+                  (if I210WConfig.zoneSegs.contains (s) then " spread" else "")
+        println (f"  seg $s%2d  ${names(s)}%-14s -> ${names(s + 1)}%-14s ${L(s)}%7.1f m$tag")
     val s1s4 = L(1 until L.dim).sum                                              // sensor1 to sensor4, without the warm-up
     println (f"  total ${L.sum}%.0f m, sensor1 to sensor4 $s1s4%.0f m (${s1s4 / 1609.344}%.2f mi)")
 end i210wConfigTest

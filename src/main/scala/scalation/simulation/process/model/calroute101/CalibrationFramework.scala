@@ -331,10 +331,10 @@ private def evalRun (variant: CalRouteVariant): Unit =
         case CalRouteVariant.FullMeso => "CalRoute101_3_fullMeso"
         case CalRouteVariant.OsmMix   => "CalRouteMix101_3"
     val folder = variant match                                              // existing log/simulation/ sub-folder
-        case CalRouteVariant.Micro    => "micro"
-        case CalRouteVariant.Mixed    => "mixed"
-        case CalRouteVariant.FullMeso => "meso"
-        case CalRouteVariant.OsmMix   => "osmMix"
+        case CalRouteVariant.Micro    => "donalddoyle/micro"
+        case CalRouteVariant.Mixed    => "donalddoyle/mixed"
+        case CalRouteVariant.FullMeso => "donalddoyle/meso"
+        case CalRouteVariant.OsmMix   => "donalddoyle/osmMix"
     banner (s"EVALUATION RUN - $modelLabel (Unoptimized)")
 
     // Get the dynamics config to determine which model and its default params

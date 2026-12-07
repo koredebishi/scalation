@@ -254,10 +254,12 @@ class RedwoodCreek101_fullMeso (name: String = "RedwoodCreek101_fullMeso", reps:
             end if
         end driveHighway
 
-        /** Drive meso segments [from, to), counting at each PeMS sensor junction. */
+        /** Drive meso segments [from, to), counting at each PeMS sensor junction.
+         *  A ramp car never changes lane: it stays in L5 up to sensor5, the last sensor (as micro).
+         */
         private def driveSegments (from: Int, to: Int): Unit =
             cfor (from, to) { seg =>
-                if seg > 0 then laneID = route.rampLaneMove (this, seg)   // SIMPLE ramp-lane rule (same as micro)
+                if seg > 0 && subtype < numLanes then laneID = route.rampLaneMove (this, seg)   // ramp cars stay in L5 (same as micro)
                 val link = route.mesoLink(laneID)(seg)
                 link.move ()
 

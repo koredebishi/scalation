@@ -12,15 +12,15 @@ import scalation.mathstat.*
 
     // Paths are relative to DATA_DIR (data/).  Sensor 1 of CalRoute101_3 is VDS 401112 (Donald Doyle).
     val pems_sensor1 = "Mainline_VDS_Donald_Doyle/1-401112ML.csv"
-//    val meso_flow  = "../log/simulation/meso/run_1791042159414_225a3726-1923-4084-b9f6-8da344f5f31c_validation_data.csv"    // CalRoute101_3_fullMeso
-//    val micro_flow = "../log/simulation/micro/run_1791041931586_155e8ba9-b6f4-4649-b119-3348d5948a65_validation_data.csv"   // CalRoute101_3 (asymmetric MOBIL)
+//    val meso_flow  = "../log/simulation/donalddoyle/meso/run_1791042159414_225a3726-1923-4084-b9f6-8da344f5f31c_validation_data.csv"    // CalRoute101_3_fullMeso
+//    val micro_flow = "../log/simulation/donalddoyle/micro/run_1791041931586_155e8ba9-b6f4-4649-b119-3348d5948a65_validation_data.csv"   // CalRoute101_3 (asymmetric MOBIL)
 
 
-//  val meso_flow = "../log/simulation/meso/baseline/run_1790647033619_0fa8971d-7647-49f1-bd18-d342645cee83_validation_data.csv" // CalRoute101_3_fullMeso
-    val meso_flow = "../log/simulation/meso/run_1791757507836_8ca00560-ae0e-4125-affe-ca6d5b07d68e_validation_data.csv"   // 0.1 + ramp spreading
-//  val micro_flow = "../log/simulation/micro/baseline/run_1790646441479_53003381-ec03-4d22-8b60-71050120ba06_validation_data.csv"
-    val micro_flow = "../log/simulation/micro/run_1791757440805_1129c921-68de-409d-adb9-1588f31764c0_validation_data.csv"   // 0.1 + ramp spreading
-    //val mixed_flow = "../log/simulation/mixed/run_1791042146806_e4eb2909-4d50-4882-91c1-3b9ac1eabe12_validation_data.csv"   // CalRoute101_3_withMeso (asymmetric MOBIL)
+//  val meso_flow = "../log/simulation/donalddoyle/meso/baseline/run_1790647033619_0fa8971d-7647-49f1-bd18-d342645cee83_validation_data.csv" // CalRoute101_3_fullMeso
+    val meso_flow = "../log/simulation/donalddoyle/meso/run_1796598171055_6c842887-704e-4934-ab48-17449f86f664_validation_data.csv"   // Dec 6 run
+//  val micro_flow = "../log/simulation/donalddoyle/micro/baseline/run_1790646441479_53003381-ec03-4d22-8b60-71050120ba06_validation_data.csv"
+    val micro_flow = "../log/simulation/donalddoyle/micro/run_1796598054906_a72b1716-89f9-4bfb-8d25-82aa9679c0f4_validation_data.csv"   // Dec 6 run
+    //val mixed_flow = "../log/simulation/donalddoyle/mixed/run_1791042146806_e4eb2909-4d50-4882-91c1-3b9ac1eabe12_validation_data.csv"   // CalRoute101_3_withMeso (asymmetric MOBIL)
 
     val readPems  = MatrixD.load (pems_sensor1)                 // col 0 = date, then (flow, speed) per lane, total, avg
     val readMeso  = MatrixD.load (meso_flow, skip = 1)          // skip the header row; cols 0-3 = S1L1..S1L4_Flow
@@ -81,19 +81,19 @@ end flowMesoVsMicro
     val pemsFiles  = Array ("1-401112ML.csv", "2-401104ML.csv", "3-400712ML.csv",
                             "4-400450ML.csv", "5-407463ML.csv")              // sensor 1..5 (Donald Doyle)
     val pems_file  = "Mainline_VDS_Donald_Doyle/" + pemsFiles(sensor - 1)    // pick this sensor's file
-//    val meso_flow  = "../log/simulation/meso/run_1791042159414_225a3726-1923-4084-b9f6-8da344f5f31c_validation_data.csv"    // CalRoute101_3_fullMeso
-//    val micro_flow = "../log/simulation/micro/run_1791041931586_155e8ba9-b6f4-4649-b119-3348d5948a65_validation_data.csv"   // CalRoute101_3 (asymmetric MOBIL)
-//    val mixed_flow = "../log/simulation/mixed/run_1791042146806_e4eb2909-4d50-4882-91c1-3b9ac1eabe12_validation_data.csv"   // CalRoute101_3_withMeso (asymmetric MOBIL)
+//    val meso_flow  = "../log/simulation/donalddoyle/meso/run_1791042159414_225a3726-1923-4084-b9f6-8da344f5f31c_validation_data.csv"    // CalRoute101_3_fullMeso
+//    val micro_flow = "../log/simulation/donalddoyle/micro/run_1791041931586_155e8ba9-b6f4-4649-b119-3348d5948a65_validation_data.csv"   // CalRoute101_3 (asymmetric MOBIL)
+//    val mixed_flow = "../log/simulation/donalddoyle/mixed/run_1791042146806_e4eb2909-4d50-4882-91c1-3b9ac1eabe12_validation_data.csv"   // CalRoute101_3_withMeso (asymmetric MOBIL)
 
 
-//  val meso_flow = "../log/simulation/meso/baseline/run_1790647033619_0fa8971d-7647-49f1-bd18-d342645cee83_validation_data.csv" // baseline full meso
-//  val micro_flow = "../log/simulation/micro/baseline/run_1790646441479_53003381-ec03-4d22-8b60-71050120ba06_validation_data.csv"  // baseline micro
-//  val meso_flow  = "../log/simulation/meso/run_1791222291028_bfac4e3a-74e3-4ee1-a7d5-aab9ec8c1240_validation_data.csv"    // CalRoute101_3_fullMeso (car v0, running part, queue bound)
-    val meso_flow  = "../log/simulation/meso/run_1791757507836_8ca00560-ae0e-4125-affe-ca6d5b07d68e_validation_data.csv"   // 0.1 + ramp spreading
-//  val micro_flow = "../log/simulation/micro/run_1791212068490_d2a4030c-d320-479a-8344-2ab535ce0104_validation_data.csv"   // CalRoute101_3 (simple lane rule)
-    val micro_flow = "../log/simulation/micro/run_1791757440805_1129c921-68de-409d-adb9-1588f31764c0_validation_data.csv"   // 0.1 + ramp spreading
-    val mixed_flow = "../log/simulation/mixed/run_1791757485079_fe335649-15c1-4479-b77e-f050a04e9259_validation_data.csv"   // 0.1 + ramp spreading
-    val osmMix_flow = "../log/simulation/osmMix/run_1792472358910_6c379f15-ccc9-4317-ac2e-b2b2168279ae_validation_data.csv" // CalRouteMix101_3 (OSM builder)
+//  val meso_flow = "../log/simulation/donalddoyle/meso/baseline/run_1790647033619_0fa8971d-7647-49f1-bd18-d342645cee83_validation_data.csv" // baseline full meso
+//  val micro_flow = "../log/simulation/donalddoyle/micro/baseline/run_1790646441479_53003381-ec03-4d22-8b60-71050120ba06_validation_data.csv"  // baseline micro
+//  val meso_flow  = "../log/simulation/donalddoyle/meso/run_1791222291028_bfac4e3a-74e3-4ee1-a7d5-aab9ec8c1240_validation_data.csv"    // CalRoute101_3_fullMeso (car v0, running part, queue bound)
+    val meso_flow  = "../log/simulation/donalddoyle/meso/run_1796598171055_6c842887-704e-4934-ab48-17449f86f664_validation_data.csv"   // Dec 6 run
+//  val micro_flow = "../log/simulation/donalddoyle/micro/run_1791212068490_d2a4030c-d320-479a-8344-2ab535ce0104_validation_data.csv"   // CalRoute101_3 (simple lane rule)
+    val micro_flow = "../log/simulation/donalddoyle/micro/run_1796598054906_a72b1716-89f9-4bfb-8d25-82aa9679c0f4_validation_data.csv"   // Dec 6 run
+    val mixed_flow = "../log/simulation/donalddoyle/mixed/run_1796598104542_98ea5ed3-dd4d-4238-865a-79dfb7a51043_validation_data.csv"   // Dec 6 run
+    val osmMix_flow = "../log/simulation/donalddoyle/osmMix/run_1792472358910_6c379f15-ccc9-4317-ac2e-b2b2168279ae_validation_data.csv" // CalRouteMix101_3 (OSM builder)
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     //  Load and slice: 4 lane-flow columns for this sensor
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
@@ -186,15 +186,15 @@ end flowBySensor
     val pemsFiles  = Array ("1-401112ML.csv", "2-401104ML.csv", "3-400712ML.csv",
                             "4-400450ML.csv", "5-407463ML.csv")              // sensor 1..5 (Donald Doyle)
     val pems_file  = "Mainline_VDS_Donald_Doyle/" + pemsFiles(sensor - 1)    // pick this sensor's file
-//  val meso_file  = "../log/simulation/meso/baseline/run_1790647033619_0fa8971d-7647-49f1-bd18-d342645cee83_validation_data.csv"   // baseline full meso
-//  val micro_file = "../log/simulation/micro/baseline/run_1790646441479_53003381-ec03-4d22-8b60-71050120ba06_validation_data.csv"  // baseline micro
-//  val meso_file  = "../log/simulation/meso/run_1791222291028_bfac4e3a-74e3-4ee1-a7d5-aab9ec8c1240_validation_data.csv"    // CalRoute101_3_fullMeso (car v0, running part, queue bound)
-    val meso_file  = "../log/simulation/meso/run_1791757507836_8ca00560-ae0e-4125-affe-ca6d5b07d68e_validation_data.csv"   // 0.1 + ramp spreading
-//  val micro_file = "../log/simulation/micro/run_1791212068490_d2a4030c-d320-479a-8344-2ab535ce0104_validation_data.csv"   // CalRoute101_3 (simple lane rule)
-    val micro_file = "../log/simulation/micro/run_1791757440805_1129c921-68de-409d-adb9-1588f31764c0_validation_data.csv"   // 0.1 + ramp spreading
-//  val mixed_file = "../log/simulation/mixed/run_1791222266530_a76f5cae-06c7-46e9-96cf-108f273fe97e_validation_data.csv"   // CalRoute101_3_withMeso (car v0, running part, queue bound)
-    //val mixed_file = "../log/simulation/mixed/run_1791757485079_fe335649-15c1-4479-b77e-f050a04e9259_validation_data.csv"   // 0.1 + ramp spreading
-    //val osmMix_file = "../log/simulation/osmMix/run_1792472358910_6c379f15-ccc9-4317-ac2e-b2b2168279ae_validation_data.csv" // CalRouteMix101_3 (OSM builder)
+//  val meso_file  = "../log/simulation/donalddoyle/meso/baseline/run_1790647033619_0fa8971d-7647-49f1-bd18-d342645cee83_validation_data.csv"   // baseline full meso
+//  val micro_file = "../log/simulation/donalddoyle/micro/baseline/run_1790646441479_53003381-ec03-4d22-8b60-71050120ba06_validation_data.csv"  // baseline micro
+//  val meso_file  = "../log/simulation/donalddoyle/meso/run_1791222291028_bfac4e3a-74e3-4ee1-a7d5-aab9ec8c1240_validation_data.csv"    // CalRoute101_3_fullMeso (car v0, running part, queue bound)
+    val meso_file  = "../log/simulation/donalddoyle/meso/run_1796598171055_6c842887-704e-4934-ab48-17449f86f664_validation_data.csv"   // Dec 6 run
+//  val micro_file = "../log/simulation/donalddoyle/micro/run_1791212068490_d2a4030c-d320-479a-8344-2ab535ce0104_validation_data.csv"   // CalRoute101_3 (simple lane rule)
+    val micro_file = "../log/simulation/donalddoyle/micro/run_1796598054906_a72b1716-89f9-4bfb-8d25-82aa9679c0f4_validation_data.csv"   // Dec 6 run
+//  val mixed_file = "../log/simulation/donalddoyle/mixed/run_1791222266530_a76f5cae-06c7-46e9-96cf-108f273fe97e_validation_data.csv"   // CalRoute101_3_withMeso (car v0, running part, queue bound)
+    //val mixed_file = "../log/simulation/donalddoyle/mixed/run_1796598104542_98ea5ed3-dd4d-4238-865a-79dfb7a51043_validation_data.csv"   // Dec 6 run
+    //val osmMix_file = "../log/simulation/donalddoyle/osmMix/run_1792472358910_6c379f15-ccc9-4317-ac2e-b2b2168279ae_validation_data.csv" // CalRouteMix101_3 (OSM builder)
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     //  Load and slice: 4 lane-speed columns for this sensor
@@ -243,16 +243,16 @@ end speedBySensor
     
 
 
-//  val mixed_path =  "../log/simulation/mixed/run_1791222266530_a76f5cae-06c7-46e9-96cf-108f273fe97e_validation_data.csv"   // SIMPLE, after speed fix
-//  val micro_path =  "../log/simulation/micro/run_1791212068490_d2a4030c-d320-479a-8344-2ab535ce0104_validation_data.csv"   // SIMPLE
-//  val meso_path =   "../log/simulation/meso/run_1791222291028_bfac4e3a-74e3-4ee1-a7d5-aab9ec8c1240_validation_data.csv"    // after speed fix
-//  val mixed_path =  "../log/simulation/mixed/mobile-run/run_1791752551105_fa12a8cd-9974-45b3-9430-686815b0df9c_validation_data.csv"   // MOBIL, after speed fix
-    val mixed_path =  "../log/simulation/mixed/run_1791757485079_fe335649-15c1-4479-b77e-f050a04e9259_validation_data.csv"   // 0.1 + ramp spreading
-//  val micro_path =  "../log/simulation/micro/mobile-run/run_1791752505189_b315dc01-910a-48d9-8ba0-ceeb1b5892d0_validation_data.csv"   // MOBIL
-    val micro_path =  "../log/simulation/micro/run_1791757440805_1129c921-68de-409d-adb9-1588f31764c0_validation_data.csv"   // 0.1 + ramp spreading
-//  val meso_path =   "../log/simulation/meso/mobile-run/run_1791752571728_92ba9140-5635-4d1b-8436-d335b8ca414b_validation_data.csv"    // after speed fix (no lane changes)
-    val meso_path =   "../log/simulation/meso/run_1791757507836_8ca00560-ae0e-4125-affe-ca6d5b07d68e_validation_data.csv"   // 0.1 + ramp spreading
-    val osmMix_path = "../log/simulation/osmMix/run_1792472358910_6c379f15-ccc9-4317-ac2e-b2b2168279ae_validation_data.csv" // CalRouteMix101_3 (OSM builder)
+//  val mixed_path =  "../log/simulation/donalddoyle/mixed/run_1791222266530_a76f5cae-06c7-46e9-96cf-108f273fe97e_validation_data.csv"   // SIMPLE, after speed fix
+//  val micro_path =  "../log/simulation/donalddoyle/micro/run_1791212068490_d2a4030c-d320-479a-8344-2ab535ce0104_validation_data.csv"   // SIMPLE
+//  val meso_path =   "../log/simulation/donalddoyle/meso/run_1791222291028_bfac4e3a-74e3-4ee1-a7d5-aab9ec8c1240_validation_data.csv"    // after speed fix
+//  val mixed_path =  "../log/simulation/donalddoyle/mixed/mobile-run/run_1791752551105_fa12a8cd-9974-45b3-9430-686815b0df9c_validation_data.csv"   // MOBIL, after speed fix
+    val mixed_path =  "../log/simulation/donalddoyle/mixed/run_1796598104542_98ea5ed3-dd4d-4238-865a-79dfb7a51043_validation_data.csv"   // Dec 6 run
+//  val micro_path =  "../log/simulation/donalddoyle/micro/mobile-run/run_1791752505189_b315dc01-910a-48d9-8ba0-ceeb1b5892d0_validation_data.csv"   // MOBIL
+    val micro_path =  "../log/simulation/donalddoyle/micro/run_1796598054906_a72b1716-89f9-4bfb-8d25-82aa9679c0f4_validation_data.csv"   // Dec 6 run
+//  val meso_path =   "../log/simulation/donalddoyle/meso/mobile-run/run_1791752571728_92ba9140-5635-4d1b-8436-d335b8ca414b_validation_data.csv"    // after speed fix (no lane changes)
+    val meso_path =   "../log/simulation/donalddoyle/meso/run_1796598171055_6c842887-704e-4934-ab48-17449f86f664_validation_data.csv"   // Dec 6 run
+    val osmMix_path = "../log/simulation/donalddoyle/osmMix/run_1792472358910_6c379f15-ccc9-4317-ac2e-b2b2168279ae_validation_data.csv" // CalRouteMix101_3 (OSM builder)
 
     //load this into a MatrixD (simulation files: once, outside the loop)
     val micro_Mat  =  MatrixD.load(micro_path , skip = 1)
@@ -301,16 +301,16 @@ end speedProfile
 
     val pems_file = for s <- 1 to 5 yield MatrixD.load("Mainline_VDS_Donald_Doyle/" + pemsFiles(s - 1))
 
-//  val mixed_path =  "../log/simulation/mixed/run_1791222266530_a76f5cae-06c7-46e9-96cf-108f273fe97e_validation_data.csv"   // SIMPLE, after speed fix
-//  val micro_path =  "../log/simulation/micro/run_1791212068490_d2a4030c-d320-479a-8344-2ab535ce0104_validation_data.csv"   // SIMPLE
-//  val meso_path =   "../log/simulation/meso/run_1791222291028_bfac4e3a-74e3-4ee1-a7d5-aab9ec8c1240_validation_data.csv"    // after speed fix
-//  val mixed_path =  "../log/simulation/mixed/mobile-run/run_1791752551105_fa12a8cd-9974-45b3-9430-686815b0df9c_validation_data.csv"   // MOBIL, after speed fix
-    val mixed_path =  "../log/simulation/mixed/run_1791757485079_fe335649-15c1-4479-b77e-f050a04e9259_validation_data.csv"   // 0.1 + ramp spreading
-//  val micro_path =  "../log/simulation/micro/mobile-run/run_1791752505189_b315dc01-910a-48d9-8ba0-ceeb1b5892d0_validation_data.csv"   // MOBIL
-    val micro_path =  "../log/simulation/micro/run_1791757440805_1129c921-68de-409d-adb9-1588f31764c0_validation_data.csv"   // 0.1 + ramp spreading
-//  val meso_path =   "../log/simulation/meso/mobile-run/run_1791752571728_92ba9140-5635-4d1b-8436-d335b8ca414b_validation_data.csv"    // after speed fix (no lane changes)
-    val meso_path =   "../log/simulation/meso/run_1791757507836_8ca00560-ae0e-4125-affe-ca6d5b07d68e_validation_data.csv"   // 0.1 + ramp spreading
-    val osmMix_path = "../log/simulation/osmMix/run_1792472358910_6c379f15-ccc9-4317-ac2e-b2b2168279ae_validation_data.csv" // CalRouteMix101_3 (OSM builder)
+//  val mixed_path =  "../log/simulation/donalddoyle/mixed/run_1791222266530_a76f5cae-06c7-46e9-96cf-108f273fe97e_validation_data.csv"   // SIMPLE, after speed fix
+//  val micro_path =  "../log/simulation/donalddoyle/micro/run_1791212068490_d2a4030c-d320-479a-8344-2ab535ce0104_validation_data.csv"   // SIMPLE
+//  val meso_path =   "../log/simulation/donalddoyle/meso/run_1791222291028_bfac4e3a-74e3-4ee1-a7d5-aab9ec8c1240_validation_data.csv"    // after speed fix
+//  val mixed_path =  "../log/simulation/donalddoyle/mixed/mobile-run/run_1791752551105_fa12a8cd-9974-45b3-9430-686815b0df9c_validation_data.csv"   // MOBIL, after speed fix
+    val mixed_path =  "../log/simulation/donalddoyle/mixed/run_1796598104542_98ea5ed3-dd4d-4238-865a-79dfb7a51043_validation_data.csv"   // Dec 6 run
+//  val micro_path =  "../log/simulation/donalddoyle/micro/mobile-run/run_1791752505189_b315dc01-910a-48d9-8ba0-ceeb1b5892d0_validation_data.csv"   // MOBIL
+    val micro_path =  "../log/simulation/donalddoyle/micro/run_1796598054906_a72b1716-89f9-4bfb-8d25-82aa9679c0f4_validation_data.csv"   // Dec 6 run
+//  val meso_path =   "../log/simulation/donalddoyle/meso/mobile-run/run_1791752571728_92ba9140-5635-4d1b-8436-d335b8ca414b_validation_data.csv"    // after speed fix (no lane changes)
+    val meso_path =   "../log/simulation/donalddoyle/meso/run_1796598171055_6c842887-704e-4934-ab48-17449f86f664_validation_data.csv"   // Dec 6 run
+    val osmMix_path = "../log/simulation/donalddoyle/osmMix/run_1792472358910_6c379f15-ccc9-4317-ac2e-b2b2168279ae_validation_data.csv" // CalRouteMix101_3 (OSM builder)
 
     //load this into a MatrixD
     val micro_Mat  =  MatrixD.load(micro_path , skip = 1)

@@ -19,7 +19,7 @@ package model
 package i210w
 
 import scalation.{banner, gauge}
-import scalation.simulation.process.config.DynamicsConfig
+import scalation.simulation.process.config.{DynamicsConfig, PeMSDataLoader}
 import scalation.simulation.process.model.calroute101.{CalRouteReadings, SimulationReport}
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
@@ -68,6 +68,27 @@ private def evalI210WRun (label: String, folder: String, makeModel: () => Model 
                                                 Some (report.validate ()), folder)
     report.exportCSV (s"${runPrefix}_validation_data.csv")
     report.exportReport (s"${runPrefix}_validation_report.txt")
+    exportI210WRamps (model, s"${runPrefix}_ramp_report.txt")
 
     Model.shutdown ()
 end evalI210WRun
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** Ramp report of one Pasadena run, ramps in driving order.  On-ramps count where
+ *  the ramp car joins the freeway (onR_merge), so a car queued on the ramp counts
+ *  late; off-ramps count at the exit (offR_sensor).  PeMS: the same ramp files the
+ *  demand (on) and the exit fractions (off) use.
+ *  @param model     the completed model
+ *  @param filename  the output filename (relative to log/simulation/)
+ */
+private def exportI210WRamps (model: Model & CalRouteReadings, filename: String): Unit =
+    val dem    = model.getDemandConfig
+    val dir    = I210WConfig.rampDir (dem.dataDir.split ('/').last)
+    val labels = Array ("Sierra Madre off", "Sierra Madre on", "San Gabriel off", "San Gabriel on", "Altadena on", "Allen off")
+    val recs   = Array ("offR_sensor1", "onR_merge1", "offR_sensor2", "onR_merge2", "onR_merge3", "offR_sensor3")
+    val files  = Array (I210WConfig.offRampFiles(0), I210WConfig.onRampFiles(0), I210WConfig.offRampFiles(1),
+                        I210WConfig.onRampFiles(1), I210WConfig.onRampFiles(2), I210WConfig.offRampFiles(2))
+    val onRamp = Array (false, true, false, true, true, false)
+    val pems   = files.map (f => PeMSDataLoader.loadRampSensor (s"$dir/$f", dem.window).col(0))
+    SimulationReport.exportRampReport (model, labels, recs, pems, onRamp, filename)
+end exportI210WRamps

@@ -18,6 +18,8 @@ package process
 package model
 package i210w
 
+import scala.math.min
+
 import scalation.mathstat.{MatrixD, VectorD}
 import scalation.random.{Sharp, Uniform}
 import scalation.{cfor, debugf}
@@ -86,6 +88,8 @@ class I210W (name: String = "I210W", reps: Int = 1,
     private val exitFractions = I210WConfig.exitFractions (demand)
     private val outer = numLanes - 1                               // L5, the exit lane
 
+    private val auxLane = I210WConfig.AUX_LANE                    // merge lane outside L5, used only by ramp cars
+
     debug ("init", s"numLanes=$numLanes, numSegments=$numSegments, nt=$nt, rowTimeSlice=$rowTimeSlice")
     debug ("init", s"rampJoinSeg=${rampJoinSeg.mkString (",")}, offJuncs=${offJuncs.mkString (",")}, pemsToJunc=${pemsToJunc.mkString (",")}")
 
@@ -106,6 +110,7 @@ class I210W (name: String = "I210W", reps: Int = 1,
 
     if animating && dgAni != null then
         dgAni.setHudModelName (dynamics.carFollowing.toString)
+        dgAni.setEdgeLabels (false)                       // 34 segments x 6 lanes: no segment names
 
     private val rand        = Uniform (0.0, 1.0)
     private val iArrivalRV  = mainlineArrivalSources(0).getDistribution
@@ -116,13 +121,12 @@ class I210W (name: String = "I210W", reps: Int = 1,
     // Animation coordinates and junctions
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
-    private val (w, h) = (3000, 2000)
+    private val (w, h) = I210WConfig.CANVAS                      // about 2.3 px per metre: queues draw as lines
     private val aniCoords_Main = I210WConfig.getMainlineCoordinates ((w, h))
     private val aniCoords_Ramp = I210WConfig.getRampCoordinates ((w, h))
     private val (centerPos, offsets) = I210WConfig.getVSourceCenterAndOffsets ((w, h))
 
-    private val juncNames = Array ("warm_up", "sensor1", "offR_diverge1", "onR_merge1", "offR_diverge2",
-                                   "onR_merge2", "sensor2", "sensor3", "onR_merge3", "offR_diverge3", "sensor4")
+    private val juncNames = I210WConfig.juncNames            // counting sensors, ramps and lane-change junctions
     require (juncNames.length == aniCoords_Main.length, "junction names and coordinates differ in length")
 
     // Mainline junctions and diverges hold 0 s; on-ramp merges keep the default 1 s until gap acceptance exists.
@@ -144,12 +148,22 @@ class I210W (name: String = "I210W", reps: Int = 1,
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
     private val intermediateJunc = junc.slice (1, junc.length - 1)
-    private val route = Route ("Rte", numLanes, intermediateJunc, junc(0), junc.last, motion)
+    private val route = Route ("Rte", I210WConfig.ROUTE_LANES, intermediateJunc, junc(0), junc.last, motion,
+                               drawnSlot = I210WConfig.DRAWN_SLOT)          // merge lane drawn just outside L5
 
     // Physics runs on the real GPS lengths, not the drawn ones (as NetworkBuilder does for OSM edges).
-    for l <- 0 until numLanes; s <- 0 until numSegments do
+    for l <- 0 until I210WConfig.ROUTE_LANES; s <- 0 until numSegments do
         route.pathway(l).seg(s).length = I210WConfig.segmentLengthsM(s)
         if route.mesoLink(l)(s) != null then route.mesoLink(l)(s).length = I210WConfig.segmentLengthsM(s)
+
+    // Merge lanes beside L5 and merge influence areas (Route's merge-lane rule)
+    route.setMergeLayout (auxLane, I210WConfig.auxSegs, I210WConfig.zoneSegs, I210WConfig.SPREAD_DK,
+                          I210WConfig.SPREAD_WINDOW, I210WConfig.B_SAFE)
+
+    // Draw the merge lane only where it exists, beside each on-ramp (drawing only)
+    for s <- 0 until numSegments if ! I210WConfig.auxSegs.contains (s) do
+        route.pathway(auxLane).seg(s).visible = false
+        if route.mesoLink(auxLane)(s) != null then route.mesoLink(auxLane)(s).visible = false
 
     private val (x0, y0) = (aniCoords_Main.last._1 - 100.0, aniCoords_Main.last._2 - 100.0)
 
@@ -166,6 +180,7 @@ class I210W (name: String = "I210W", reps: Int = 1,
     private val ramps: Array [Ramp] = builder.buildRamps (motion, rampSources, ramp_sensors)
     private val offRamps: Array [Ramp] = Array.tabulate (offJuncs.length) { r =>
         new Ramp (s"offRamp${r + 1}", offRamp_sensors(r), sinks(r + 1), motion, RampMode.Off, false, 0.0, 0.0) }
+    for r <- ramps ++ offRamps do r.lane.length = I210WConfig.RAMP_M     // physics in metres, not drawn pixels
 
     addComponents (sources, junc.toList ++ ramp_sensors.toList ++ offRamp_sensors.toList, sinks,
                    ramps.toList ++ offRamps.toList)
@@ -199,9 +214,13 @@ class I210W (name: String = "I210W", reps: Int = 1,
          */
         private def driveHighway (joinSeg: Int): Unit =
             if joinSeg > 0 then
-                junc(joinSeg).jump ()                            // wait at the merge junction first
+                route.awaitMergeLaneRoom (this, joinSeg)         // held at the ramp end until the merge lane has room
+                junc(joinSeg).jump ()                            // then cross the merge junction
+                ramps(subtype - numLanes).removeFromAlist (this) // leave the ramp only now: cars behind line up on it
+                laneID = auxLane                                 // join the merge lane: only ramp cars use it
                 val carAhead = route.pathway(laneID).mergeLeaderAt (joinSeg)
                 route.pathway(laneID).joinAt (this, carAhead, joinSeg)
+                velocity = route.insertionSpeed (this, joinSeg)  // enter at the main road speed (Leclercq 2011)
             end if
             var seg    = joinSeg
             var exited = false
@@ -231,8 +250,9 @@ class I210W (name: String = "I210W", reps: Int = 1,
         private def driveSegments (from: Int, to: Int): Unit =
             cfor (from, to) { seg =>
                 if seg == 0 then route.pathway(laneID).seg(seg).move ()   // warm-up: keep the PeMS lane up to sensor 1
-                else route.driveSegmentSimple (this, seg)                     // SIMPLE: rule 1, then ramp rule 2 (as DD, Redwood)
+                else route.driveSegmentMerge (this, seg)                      // merge lane, rule 1, spread (Route)
                 if junc(seg + 1).name.startsWith ("sensor") then
+                    require (laneID < numLanes, s"$this is in the merge lane at ${junc(seg + 1).name}")
                     junc(seg + 1).jump ()
             }
         end driveSegments
@@ -243,12 +263,14 @@ class I210W (name: String = "I210W", reps: Int = 1,
             r.addToAlist (this, carAhead)
             if r.mode == RampMode.On then
                 r.lane.move ()
+                disp = min (disp, r.lane.length)            // stand AT the ramp end (the last step overshoots), so
+                                                                 //   the car behind stops a car length back on the ramp
                 r.to.asInstanceOf [Junction].jump ()
             else                                                 // off-ramp: count the exit at the diverge, then drive off
                 r.from.asInstanceOf [Junction].jump ()
                 r.lane.move ()
             end if
-            r.removeFromAlist (this)
+            if r.mode == RampMode.Off then r.removeFromAlist (this)    // an on-ramp car leaves its ramp on entering the merge lane
         end driveRamp
 
     end Car

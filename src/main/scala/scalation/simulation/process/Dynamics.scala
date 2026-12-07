@@ -154,7 +154,7 @@ trait Dynamics:
      *  @param fol  the following vehicle (may be null)
      *  @param ldr  the vehicle ahead (null = free road)
      */
-    private def accelFor (fol: Vehicle, ldr: Vehicle): Double =
+    private [process] def accelFor (fol: Vehicle, ldr: Vehicle): Double =
         if fol == null then 0.0
         else this match
             case GippsDynamics  => GippsDynamics.accelOf (fol, ldr)

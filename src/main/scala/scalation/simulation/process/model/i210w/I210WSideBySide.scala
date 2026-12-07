@@ -34,10 +34,10 @@ object I210WRuns:
     val pemsFiles = Array ("1-717649ML.csv", "2-717644ML.csv", "3-717642ML.csv", "4-717637ML.csv")   // S1..S4
     val pemsDir   = "Mainline_VDS_I210W_Pasadena_15min/2024-12-03/"
 
-    val runDir     = "../log/simulation/i210w/firstRun/"       // first single runs (coin exits, no lane table); new runs land in ../log/simulation/i210w/{micro,mixed,meso}
-    val micro_file = runDir + "micro/run_1794779968556_11f551fc-78ad-4006-832a-496e0aabcf7d_validation_data.csv"   // I210W           (evalI210W)
-    val meso_file  = runDir + "meso/run_1794780087851_f8f2efc0-a2a2-4431-bac0-136222d89cb4_validation_data.csv"    // I210W_fullMeso  (evalI210WFullMeso)
-    val mixed_file = runDir + "mixed/run_1794780057691_549ff98c-ceb1-492f-aa0a-579bb5eef6b3_validation_data.csv"   // I210W_withMeso  (evalI210WWithMeso)
+    val runDir     = "../log/simulation/i210w/"                // runs land in {micro, mixed, meso}
+    val micro_file = runDir + "micro/run_1796597259726_068db9ca-3973-4587-b3dd-92b63513c15f_validation_data.csv"   // I210W (evalI210W), Dec 6
+    val meso_file  = runDir + "meso/run_1796619300149_acf860c2-78b7-4051-8e57-b0377c5f4f6b_validation_data.csv"    // I210W_fullMeso  (evalI210WFullMeso), Dec 6
+    val mixed_file = runDir + "mixed/run_1796619255559_aae49bc1-3815-4cd1-994b-ab2482b4e15c_validation_data.csv"   // I210W_withMeso  (evalI210WWithMeso), Dec 6
 
     // PeMS columns: time, total, avg speed, then (flow, speed) per lane
     val pemsFlowCols  = VectorI (3, 5, 7, 9, 11)
@@ -59,7 +59,7 @@ import I210WRuns.*
  */
 @main def i210wFlowBySensor (): Unit =
 
-    val sensor = 2                                              // which detector to plot: 1 .. 4
+    val sensor = 4                                              // which detector to plot: 1 .. 4
 
     val readPems  = MatrixD.load (pemsDir + pemsFiles(sensor - 1))
     val readMicro = MatrixD.load (micro_file, skip = 1)         // skip the header row
@@ -89,7 +89,7 @@ end i210wFlowBySensor
  */
 @main def i210wSpeedBySensor (): Unit =
 
-    val sensor = 2                                              // which detector to plot: 1 .. 4
+    val sensor = 4                                              // which detector to plot: 1 .. 4
 
     val readPems  = MatrixD.load (pemsDir + pemsFiles(sensor - 1))
     val readMicro = MatrixD.load (micro_file, skip = 1)
