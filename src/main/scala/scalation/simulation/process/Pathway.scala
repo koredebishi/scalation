@@ -45,6 +45,14 @@ class Pathway (name: String, val junc: Array [Junction], val from: Component, va
      */
     val laneChangeStat = new Statistic (s"${name}_laneChangesIn")
 
+    /** Resolution handoffs at this lane, counted where they happen (`num` is the count):
+     *  `fromMesoStat`: vehicles that joined this lane straight from a meso link (`joinAt`);
+     *  `toMesoStat`:   vehicles that left this lane straight into a meso link (`countToMeso`).
+     *  A first entry from a source or ramp, or an exit at a sink or off-ramp, is not a handoff.
+     */
+    val fromMesoStat = new Statistic (s"${name}_fromMeso")
+    val toMesoStat   = new Statistic (s"${name}_toMeso")
+
     // Enhanced DLL identification for debugging
     val dllId = s"DLL_${name}_Lane"
     private def logDLLOperation(operation: String, vehicle: Vehicle, details: String = ""): Unit =
@@ -106,10 +114,32 @@ class Pathway (name: String, val junc: Array [Junction], val from: Component, va
      *  @param segIdx  the segment it joins at
      */
     def joinAt (actor: Vehicle, other: Vehicle, segIdx: Int): Unit =
+        if actor.lastLink.isInstanceOf [meso.MesoVTransport] then fromMesoStat.tally (1.0)   // meso -> micro handoff
         actor.segId = segIdx
         actor.disp  = 0.0
         addToAlist (actor, other)
     end joinAt
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Count a micro -> meso handoff when `actor` is about to enter a meso link
+     *  straight from one of this lane's segments (the road it last left, `lastLink`).
+     *  The caller asks every lane as the vehicle enters the meso link; only the lane
+     *  it left counts it.
+     *  @param actor  the vehicle about to enter a meso link
+     */
+    def countToMeso (actor: Vehicle): Unit =
+        if seg.exists (_ eq actor.lastLink) then toMesoStat.tally (1.0)
+    end countToMeso
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Reset the per-replication counts of this lane: lane changes and handoffs.
+     *  `Model.reset` calls this before each replication after the first.
+     */
+    override def resetForReplication (): Unit =
+        laneChangeStat.reset ()
+        fromMesoStat.reset ()
+        toMesoStat.reset ()
+    end resetForReplication
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     /** Add a vehicle to this pathway's doubly linked list, at the position it

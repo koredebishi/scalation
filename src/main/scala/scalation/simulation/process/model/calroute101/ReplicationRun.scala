@@ -45,20 +45,22 @@ private val MEASURES = Array (
     ("fitness",               4, "0.2 * flow NRMSE + 0.8 * speed NRMSE                          [SimulationReport.validate: fitness]"),
     ("mean travel time (s)",  2, "Statistic.aggregate (durationStat of every Sink).mean         [ReplicationResults.add]"),
     ("computation time (ms)", 1, "scheduler wall-clock time of the replication                  [Model.simulate -> onReplication]"),
-    ("agenda activations",    0, "Model.agendaActivations: times the scheduler ran a vehicle"))
+    ("agenda activations",    0, "Model.agendaActivations: times the scheduler ran a vehicle"),
+    ("handoffs micro->meso",  0, "sum over the lanes of Pathway.toMesoStat.num: vehicles leaving a lane straight into a meso link"),
+    ("handoffs meso->micro",  0, "sum over the lanes of Pathway.fromMesoStat.num: vehicles joining a lane straight from a meso link"))
 
 /** Validation metrics of `<model>_metrics.csv`: (CSV key, column label, decimals,
  *  station-level formula).  `cells` in `writeMetrics` follows this order.
  */
 private val METRICS = Array (
-    ("r2",          "R2",          4, "1 - SSE / SST over all cells (time x lane), SST about the per-cell mean"),
-    ("mae",         "MAE",         2, "sum |obs - sim| / n over all cells"),
-    ("rmse",        "RMSE",        2, "sqrt (SSE / n) over all cells"),
-    ("series_rmse", "Series RMSE", 2, "sqrt (sum_t (obs_t - sim_t)^2 / T) of the station series: lane sum (flow) or flow-weighted lane mean (speed)"),
-    ("nrmse",       "NRMSE (%)",   2, "100 * Series RMSE / mean_t (observed station series)"),
-    ("nmae",        "NMAE (%)",    2, "100 * MAE / mean over cells of the observed (per-cell MAE over per-cell mean)"),
-    ("skill",       "Skill",       4, "1 - MSE / MSE_naive over all cells; naive = previous bin of the observed lane (1 perfect, 0 no better than the last bin, < 0 worse)"),
-    ("smape",       "sMAPE (%)",   2, "100 * mean over cells of 2 |obs - sim| / (|obs| + |sim|)"),
+    ("r2",          "R2",          4, "1 - SSE / SST of the station series over the T time bins (station series: lane sum for flow, flow-weighted lane mean for speed)"),
+    ("mae",         "MAE",         2, "sum_t |obs_t - sim_t| / T of the station series"),
+    ("rmse",        "RMSE",        2, "sqrt (sum_t (obs_t - sim_t)^2 / T) of the station series"),
+    ("series_rmse", "Series RMSE", 2, "= RMSE (kept as a column for the paper scripts)"),
+    ("nrmse",       "NRMSE (%)",   2, "100 * RMSE / mean_t (observed station series)"),
+    ("nmae",        "NMAE (%)",    2, "100 * MAE / mean_t (observed station series)"),
+    ("skill",       "Skill",       4, "1 - MSE / MSE_naive of the station series; naive = previous bin of the observed series (1 perfect, 0 no better than the last bin, < 0 worse)"),
+    ("smape",       "sMAPE (%)",   2, "200 * mean_t of |obs_t - sim_t| / (|obs_t| + |sim_t|) of the station series (FitM.smapeF)"),
     ("pems_mean",   "PeMS mean",   2, "mean_t (observed station series); the same in every replication, so printed alone"),
     ("sim_mean",    "Sim mean",    2, "mean_t (simulated station series)"))
 
@@ -239,8 +241,12 @@ private class ReplicationResults (val label: String):
         require (sinkStats.nonEmpty, s"$label: no sinks found among the model's components")
         val travelTime = Statistic.aggregate (sinkStats, "sinks").mean     // pooled over all sinks
 
+        val lanes      = model.getComponents.collect { case p: Pathway => p }          // handoffs are counted by the lanes
+        val toMeso     = lanes.map (_.toMesoStat.num).sum.toDouble
+        val fromMeso   = lanes.map (_.fromMesoStat.num).sum.toDouble
+
         rows += VectorD (validation.avgFlowNRMSE, validation.avgSpeedNRMSE, validation.fitness,
-                         travelTime, computationTimeMs, model.agendaActivations.toDouble)
+                         travelTime, computationTimeMs, model.agendaActivations.toDouble, toMeso, fromMeso)
         validations += validation
 
         val n = sensors.length
@@ -267,7 +273,8 @@ private class ReplicationResults (val label: String):
      */
     def write (folder: String, demand: PeMSDemand, setupMs: Double, runMs: Double): Unit =
         val table = new EasyWriter ("simulation", s"$folder/${label}_per_rep.csv")
-        table.println ("rep,flow_nrmse,speed_nrmse,fitness,mean_travel_time_s,computation_ms,agenda_activations")
+        table.println ("rep,flow_nrmse,speed_nrmse,fitness,mean_travel_time_s,computation_ms,agenda_activations," +
+                       "handoffs_micro_to_meso,handoffs_meso_to_micro")
         for (row, k) <- rows.zipWithIndex do
             table.println (s"${k + 1}," + (0 until row.dim).map (j => row(j).toString).mkString (","))
         table.close ()

@@ -251,6 +251,7 @@ class I210W_withMeso (name: String = "I210W_withMeso", reps: Int = 1,
             cfor (from, to) { seg =>
                 if route.mesoSegs.contains (seg) then            // meso link for this segment
                     leaveMicro ()                                // leave the micro lane BEFORE choosing a lane
+                    route.pathway.foreach (_.countToMeso (this)) // micro -> meso handoff, counted by the lane left
                     if seg > 0 then laneID = route.mergeLaneMove (this, seg)  // merge lane, spread (Route)
                     route.passLaneEnd (this, seg)                // wake a car waiting at a micro lane end just behind
                     route.mesoLink(laneID)(seg).move ()

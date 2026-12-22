@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Micro-Meso Handoff</title>
+<meta name="claude:search" content="An animated explainer of mixed-resolution traffic simulation. A red vehicle moves between mesoscopic queue-based links and microscopic car-following sections of a freeway lane, and each transition pauses to show leader identification, insertion and removal in the lane's vehicle list. Styled like a freeway, with a green highway-sign band, an asphalt road, hatched mesoscopic sections and a vehicle-list strip below, plus live counters.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical explainer for a simulation researcher
+   IDEA a freeway drawn like a highway guide sign; the road is the model
+   PICTURE one lane across 7 segments (meso queues, micro cars) with that lane's linked list beneath; a red car handed between them
+   COLOUR white or night ground, sign green #00704a band, asphalt, coral tracked car, sign yellow handoff marks
+   TYPE Overpass 800 + Overpass
+   LAYOUT green title band; road and list full width; step panel beside counters; one column on phones */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1214);--ink:light-dark(#121618,#e8edef);--mut:light-dark(#56636a,#9cabb2);--pan:light-dark(#f1f5f3,#172123);--line:light-dark(#d3ddd9,#2c393c);--sg:light-dark(#00704a,#3fd897);--asph:#2b3135;--mark:#f3f3ee;--meso:#5b9bff;--ours:#ff5a3c;--warn:#ffc20e;--car:#cfd7dc}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.4vw,44px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:#00704a;color:#fff}
+.top h1{font-weight:800;font-size:clamp(30px,4.2vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+.top p{margin:0;max-width:66ch}
+.fig{position:relative;height:290px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+button,select{font:600 16px Overpass,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--line);background:var(--pan);color:var(--ink);cursor:pointer}
+button.pri{background:#00704a;border-color:#00704a;color:#fff}
+button:hover,select:hover{border-color:var(--mut)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;margin-top:16px}
+.step{background:var(--pan);border-radius:10px;padding:16px 18px;min-height:178px}
+.step h2{font-size:21px;line-height:1.2;margin:0 0 6px}
+.step p{margin:0 0 8px}
+.ref{font-size:13px;color:var(--mut)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
+.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;align-content:start}
+.n{border-top:3px solid var(--line);padding-top:6px}
+.n b{display:block;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15;color:var(--sg)}
+.n span{font-size:13px;color:var(--mut)}
+.note{font-size:13px;color:var(--mut);margin:10px 0 0}
+h3{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:0 0 12px}
+h4{font-size:19px;line-height:1.2;margin:0 0 8px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:800}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;margin-top:30px}
+.two p,.two li{margin:0 0 8px}
+.two ul{padding-left:20px;margin:0}
+.lower{border-top:1px solid var(--line)}
+svg text{font-family:Overpass,system-ui,sans-serif}
+.rd{fill:var(--asph)}
+.ye{stroke:#f2c200;stroke-width:2}
+.wh{stroke:var(--mark);stroke-width:2}
+.ms{fill:url(#ht);stroke:var(--meso);stroke-width:1.5}
+.hl{stroke:var(--meso);stroke-width:2;opacity:.5}
+.jn{stroke:rgba(255,255,255,.35);stroke-dasharray:3 4}
+.sl{fill:var(--ink);font-size:13px;font-weight:600}
+.jl{fill:var(--mut);font-size:13px}
+.tt{fill:var(--ink);font-size:14px;font-weight:800}
+.cr{fill:var(--car)}
+.ou{fill:var(--ours)}
+.nr{fill:none;stroke:var(--car);stroke-width:1.5}
+.ou.nr{fill:none;stroke:var(--ours);stroke-width:2}
+.hm{fill:var(--warn);stroke:#14181a;stroke-width:1}
+.h0{fill:none;stroke:var(--mut);stroke-width:1.5}
+.nd{fill:var(--pan);stroke:var(--line);stroke-width:1.5}
+.nd.ou{fill:var(--ours);stroke:var(--ours)}
+.rmv{opacity:.35;stroke-dasharray:4 3}
+.cu{stroke:var(--warn);stroke-width:4}
+.nt{fill:var(--ink);font-size:13px;font-weight:600}
+.ot{fill:#fff}
+.ln{stroke:var(--mut);stroke-width:1.5;fill:none}
+.by{stroke:var(--ours);stroke-width:2}
+.af{fill:var(--mut)}
+.sc{fill:var(--ink);font-size:13px;font-weight:800;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.pl{fill:#fff;font-size:13px}
+.pu{fill:none;stroke:var(--warn);stroke-width:3}
+@media(max-width:760px){.grid,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-weight:800;font-size:13px;color:var(--mut)}}
+</style></head><body>
+<header class="band top"><div class="wrap">
+<h1>Moving vehicles between micro and meso resolution</h1>
+<p>A freeway lane simulated at two resolutions. In the hatched mesoscopic links, vehicles wait in a first-in, first-out queue and leave at the link's capacity. In the microscopic sections, each vehicle has a position and follows the vehicle ahead. Follow the red vehicle across each boundary: every transition pauses to show the work behind it.</p>
+</div></header>
+
+<main class="band"><div class="wrap">
+<div class="fig" id="fig"><svg id="s" role="img" aria-label="Animated freeway lane with mesoscopic queues, microscopic vehicles and the lane's vehicle list"></svg></div>
+<div class="ctl">
+<button id="play" class="pri" type="button">Pause</button>
+<button id="next" type="button">Next transition</button>
+<button id="reset" type="button">Restart</button>
+<select id="spd" aria-label="Speed"><option value="0.5">Speed 0.5×</option><option value="1" selected>Speed 1×</option><option value="2">Speed 2×</option></select>
+</div>
+<div class="grid">
+<div class="step" id="st" aria-live="polite"></div>
+<div>
+<div class="nums">
+<div class="n"><b id="c1">0</b><span>micro → meso transitions</span></div>
+<div class="n"><b id="c2">0</b><span>meso → micro transitions</span></div>
+<div class="n"><b id="c3">0</b><span id="c3s">leader checks</span></div>
+<div class="n"><b id="c4">0</b><span>vehicle updates</span></div>
+</div>
+<p class="note">Counts cover all vehicles since the start. Illustrative only: speeds and timings are not from a calibrated run.</p>
+</div>
+</div>
+</div></main>
+
+<section class="band lower"><div class="wrap">
+<h3>What happens at each boundary</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Boundary</th><th>What the model does</th><th>Work</th></tr></thead>
+<tbody>
+<tr><td>Meso → micro (1, 5)</td><td>Confirms the vehicle is arriving from a mesoscopic link, finds its leader in the lane's vehicle list, and inserts it behind that leader</td><td>One check, a walk along the list, one insertion</td></tr>
+<tr><td>Micro → meso (3)</td><td>Removes the vehicle from the lane's list and adds it to the back of the link's queue</td><td>One removal, no search</td></tr>
+<tr><td>Meso → meso (4)</td><td>Passes the vehicle from one queue to the next</td><td>Nothing extra</td></tr>
+<tr><td>Origin and on-ramps</td><td>Ordinary insertion into the lane</td><td>Not a resolution change</td></tr>
+<tr><td>Destination</td><td>Ordinary removal from the lane</td><td>Not a resolution change</td></tr>
+</tbody></table></div>
+
+<div class="two">
+<div>
+<h4>Why finding the leader can take longer</h4>
+<p>Each lane keeps one ordered list of its vehicles, covering every microscopic section of that lane. To insert a vehicle, the model walks this list from the upstream end until it reaches the first vehicle ahead of the boundary.</p>
+<p>At the first boundary nothing is upstream, so one check is enough. At a boundary further downstream, the walk first passes every vehicle still in the earlier microscopic sections. The work grows with upstream traffic.</p>
+</div>
+<div>
+<h4>Where the time actually goes</h4>
+<p>A check along the list takes nanoseconds. Updating a vehicle in a microscopic section, with its car-following step, takes about a thousand times longer, and it happens every time step.</p>
+<p>So the cost of a mixed model is set mainly by how much of the network is simulated microscopically. The transitions themselves add very little.</p>
+</div>
+</div>
+</div></section>
+
+<script>
+{
+const svg=document.getElementById('s'),fig=document.getElementById('fig'),stEl=document.getElementById('st');
+const playB=document.getElementById('play'),nextB=document.getElementById('next'),resetB=document.getElementById('reset'),spd=document.getElementById('spd');
+const MESO=[true,false,false,true,true,false,false],NS=7;
+const V=.34,GAP=.3,T=2.2,H=.9,SRC=1.25,RT=.25,CHK=1.6,STP=.75,INS=1.3;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let W=fig.clientWidth||800,paused=reduce,ff=false,S=null,lastKey='';
+const snap=x=>({id:x.id,ours:x.ours,pos:x.pos});
+
+function fresh(){
+  S={t:0,id:0,cars:[],q:{0:[],3:[],4:[]},rel:{0:0,3:0,4:0},src:1,c:{toMicro:0,toMeso:0,cmp:0,joins:0,act:0},ep:null,ours:null};
+  const mk=(zone,pos)=>{const c={id:++S.id,zone,pos,ours:false};S.cars.push(c);return c};
+  mk('B',6.4);mk('B',5.7);
+  S.q[4].push({car:mk('q4',0),ready:.8});
+  S.q[3].push({car:mk('q3',0),ready:1.6});
+  mk('A',2.6);mk('A',1.9);
+  for(let i=0;i<5;i++){const c=mk('q0',0);if(i===2){c.ours=true;S.ours=c}S.q[0].push({car:c,ready:.4+i*.35})}
+  lastKey='';
+}
+const lane=()=>S.cars.filter(c=>c.zone==='A'||c.zone==='B').sort((a,b)=>a.pos-b.pos);
+function scan(list,p){let k=0,lead=null;for(const c of list){k++;if(c.pos>p){lead=c;break}}return{k,lead}}
+function epLen(e){return e.type==='toMicro'?CHK+Math.max(e.k,1)*STP+INS:e.type==='toMeso'?1.8:e.type==='mm'?1.6:2.2}
+function stage(e){if(e.type!=='toMicro')return e.type;const b=CHK+Math.max(e.k,1)*STP;return e.t<CHK?'check':e.t<b?'scan':'insert'}
+
+function toMeso(c){
+  const before=lane();
+  S.c.toMeso++;S.c.act++;
+  c.zone='q3';c.pos=0;S.q[3].push({car:c,ready:S.t+T});
+  if(c.ours)S.ep={type:'toMeso',t:0,list:before.map(snap),idx:before.indexOf(c)};
+}
+function exitCar(c){
+  const before=lane();
+  c.zone='gone';
+  if(c.ours)S.ep={type:'exit',t:0,list:before.map(snap),idx:before.indexOf(c)};
+}
+function release(k){
+  const q=S.q[k];if(!q.length)return;const h=q[0];
+  if(h.ready>S.t||S.t<S.rel[k])return;
+  if(k===3){q.shift();S.rel[k]=S.t+H;S.c.act+=2;const c=h.car;c.zone='q4';S.q[4].push({car:c,ready:S.t+T});if(c.ours)S.ep={type:'mm',t:0};return}
+  const p=k===0?1:5,zone=k===0?'A':'B';
+  const tail=lane().filter(c=>c.zone===zone)[0];
+  if(tail&&tail.pos<p+GAP)return;
+  q.shift();S.rel[k]=S.t+H;S.c.act++;
+  const list=lane(),r=scan(list,p);
+  S.c.toMicro++;S.c.cmp+=r.k;S.c.joins++;
+  const c=h.car;c.zone=zone;c.pos=p;
+  if(c.ours)S.ep={type:'toMicro',t:0,p,list:list.map(snap),k:r.k,lead:r.lead?r.lead.id:null,ins:r.lead?r.k-1:list.length};
+}
+function world(dt){
+  S.cars=S.cars.filter(c=>c.zone!=='gone');
+  S.t+=dt;
+  S.src-=dt;
+  if(S.src<=0){S.src+=SRC;const c={id:++S.id,zone:'q0',pos:0,ours:false};S.cars.push(c);S.q[0].push({car:c,ready:S.t+T});S.c.act++}
+  const L=lane();
+  S.c.act+=L.length*dt/RT;
+  for(let i=L.length-1;i>=0;i--){
+    const c=L[i];if(c.zone!=='A'&&c.zone!=='B')continue;
+    let lead=null;for(let j=i+1;j<L.length;j++){if(L[j].zone===c.zone){lead=L[j];break}}
+    let np=c.pos+V*dt;if(lead)np=Math.min(np,lead.pos-GAP);c.pos=Math.max(c.pos,np);
+    if(c.zone==='A'&&c.pos>=3)toMeso(c);else if(c.zone==='B'&&c.pos>=7)exitCar(c);
+    if(S.ep)return;
+  }
+  for(const k of [4,3,0]){release(k);if(S.ep)return}
+}
+
+function draw(){
+  const w=W,L=16,aw=w-32,sw=aw/NS,X=p=>L+p*sw,narrow=w<560,rT=64,rH=54,cy=rT+rH/2,e=S.ep;
+  let o='<defs><pattern id="ht" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" class="hl"/></pattern><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L8,4L0,8z" class="af"/></marker></defs>';
+  o+=`<rect x="${L}" y="${rT}" width="${aw}" height="${rH}" rx="4" class="rd"/><line x1="${L}" x2="${L+aw}" y1="${rT+4}" y2="${rT+4}" class="ye"/><line x1="${L}" x2="${L+aw}" y1="${rT+rH-4}" y2="${rT+rH-4}" class="wh"/>`;
+  for(let s=0;s<NS;s++){
+    if(MESO[s])o+=`<rect x="${X(s)+3}" y="${rT+9}" width="${sw-6}" height="${rH-18}" rx="3" class="ms"/>`;
+    o+=`<text x="${X(s+.5)}" y="${rT-10}" text-anchor="middle" class="sl">${MESO[s]?'meso':'micro'}</text>`;
+  }
+  for(let j=0;j<=NS;j++)o+=`<line x1="${X(j)}" x2="${X(j)}" y1="${rT}" y2="${rT+rH}" class="jn"/><text x="${X(j)}" y="${rT+rH+17}" text-anchor="middle" class="jl">${j}</text>`;
+  const dia=(x,cls)=>`<path d="M${x},${rT-44} l7,7 l-7,7 l-7,-7z" class="${cls}"/>`;
+  for(const j of [1,3,5]){o+=dia(X(j),'hm');if(!narrow)o+=`<text x="${X(j)+11}" y="${rT-33}" class="jl">transition</text>`}
+  o+=dia(X(4),'h0');
+  for(const k of [0,3,4]){
+    const q=S.q[k],cw=Math.max(8,Math.min(14,(sw-16)/3));let fit=Math.max(1,Math.floor((sw-14)/(cw+4)));
+    if(q.length>fit)fit=Math.max(1,fit-1);
+    q.slice(0,fit).forEach((en,i)=>{const x=X(k+1)-8-cw-i*(cw+4),cls=(en.car.ours?'ou':'cr')+(en.ready<=S.t?'':' nr');o+=`<rect x="${x}" y="${cy-cw/2}" width="${cw}" height="${cw}" rx="3" class="${cls}"/>`});
+    if(q.length>fit)o+=`<text x="${X(k)+6}" y="${cy+5}" class="pl">+${q.length-fit}</text>`;
+  }
+  const cw2=Math.max(10,Math.min(24,sw*.38));
+  for(const c of S.cars)if(c.zone==='A'||c.zone==='B')o+=`<rect x="${X(c.pos)-cw2/2}" y="${cy-6}" width="${cw2}" height="12" rx="3" class="${c.ours?'ou':'cr'}"/>`;
+  if(e){const px=e.type==='toMicro'?X(e.p):e.type==='toMeso'?X(3):e.type==='mm'?X(4):X(7);const r=reduce?16:15+3*Math.sin(e.t*7);o+=`<circle cx="${px}" cy="${cy}" r="${r}" class="pu"/>`}
+
+  const lt=rT+rH+42;
+  o+=`<text x="${L}" y="${lt}" class="tt">${narrow?'Vehicle list':'Vehicle list for this lane (one list for the whole lane)'}</text>`;
+  let list,mode='',idx=-1,cur=-1;
+  if(e&&e.type==='toMicro'){const st=stage(e);list=e.list.slice();if(st==='scan'){mode='scan';cur=Math.min(Math.floor((e.t-CHK)/STP),e.k-1)}else if(st==='insert'){list.splice(e.ins,0,{id:S.ours.id,ours:true,pos:e.p});mode='ins';idx=e.ins}}
+  else if(e&&(e.type==='toMeso'||e.type==='exit')){list=e.list;mode='rm';idx=e.idx}
+  else list=lane().map(snap);
+  const n=list.length,ny=lt+18,nh=34;
+  if(!n)o+=`<text x="${L}" y="${ny+22}" class="jl">Empty: no vehicle in this lane's microscopic sections</text>`;
+  const nw=Math.max(14,Math.min(58,aw/Math.max(n,1)-14)),stp=n>1?Math.min(nw+34,(aw-nw)/(n-1)):0,NX=i=>L+i*stp;
+  for(let i=0;i<n-1;i++){const x1=NX(i)+nw,x2=NX(i+1);if(x2-x1>10&&!(mode==='rm'&&(i===idx||i===idx-1)))o+=`<line x1="${x1+2}" x2="${x2-2}" y1="${ny+nh/2}" y2="${ny+nh/2}" class="ln" marker-start="url(#ar)" marker-end="url(#ar)"/>`}
+  if(mode==='rm'&&idx>0&&idx<n-1){const a=NX(idx-1)+nw/2,b=NX(idx+1)+nw/2;o+=`<path d="M${a},${ny} C${a},${ny-20} ${b},${ny-20} ${b},${ny}" class="by" fill="none"/>`}
+  list.forEach((c,i)=>{
+    let cls='nd'+(c.ours?' ou':'');if(mode==='rm'&&i===idx)cls+=' rmv';if(mode==='scan'&&i===cur)cls+=' cu';
+    o+=`<rect x="${NX(i)}" y="${ny}" width="${nw}" height="${nh}" rx="5" class="${cls}"/>`;
+    if(nw>=22)o+=`<text x="${NX(i)+nw/2}" y="${ny+nh/2+5}" text-anchor="middle" class="nt${c.ours?' ot':''}">${c.id}</text>`;
+  });
+  const lab=(i,t)=>{const x=Math.min(Math.max(NX(i)+nw/2,L+50),L+aw-50);o+=`<text x="${x}" y="${ny+nh+20}" text-anchor="middle" class="sc">${t}</text>`};
+  if(mode==='scan'&&cur>=0)lab(cur,list[cur].pos>e.p?'ahead: leader found':'behind: keep looking');
+  if(mode==='ins')lab(idx,'inserted');
+  if(mode==='rm'&&idx>=0)lab(idx,e.type==='exit'?'removed at exit':'removed');
+  o+=`<text x="${L}" y="${ny+nh+46}" class="jl">upstream end</text><text x="${L+aw}" y="${ny+nh+46}" text-anchor="end" class="jl">downstream end</text>`;
+  svg.innerHTML=o;
+}
+
+function texts(){
+  const e=S.ep,c=S.ours;
+  if(e){
+    if(e.type==='toMicro'){
+      const st=stage(e),j=e.p;
+      if(st==='check')return[`Meso → micro at boundary ${j}`,'The red vehicle leaves the mesoscopic link and must be inserted into the microscopic lane. The model first confirms that it is arriving from a mesoscopic link, so this is a resolution change. A vehicle entering from the origin or an on-ramp is an ordinary insertion.'];
+      if(st==='scan')return['Finding the leader',e.k?`To insert the vehicle, the model needs the vehicle directly ahead of it. It walks the lane's vehicle list from the upstream end until it reaches the first vehicle ahead of the boundary: ${e.k} check${e.k>1?'s':''} here.${j===5?' At this boundary the walk first passes the vehicles still in the earlier microscopic section.':''}`:'The lane is empty, so there is no leader to find.'];
+      return[e.lead?'Inserted behind its leader':'Inserted at the front','The vehicle is linked into the list in a single step. From here it follows its leader with the car-following model and is updated every time step.'];
+    }
+    if(e.type==='toMeso')return['Micro → meso at boundary 3','The vehicle reaches the end of the microscopic section. It is removed from the lane\'s list in a single step, with its two neighbours linked to each other and no search, and joins the back of the mesoscopic queue.'];
+    if(e.type==='mm')return['Meso → meso at boundary 4','The vehicle passes from one mesoscopic queue straight into the next. No resolution change happens here.'];
+    return['Leaving the network','The vehicle reaches its destination and leaves the lane. This is not a resolution change. The animation now starts again.'];
+  }
+  if(!c)return['',''];
+  const tail=paused?' Paused: press Play or Next transition.':'';
+  if(c.zone[0]==='q')return['In a mesoscopic link',`Here a vehicle has no position, only a place in the queue. It can leave once its travel time on the link has passed (solid square), it is at the head of the queue, and one capacity headway has passed since the previous departure. The simulation wakes it only a few times on the whole link.${tail}`];
+  return['In a microscopic section',`Here the vehicle has a position and a speed, and follows the vehicle ahead using a car-following model. It is updated every time step, which is why microscopic sections cost far more to simulate.${tail}`];
+}
+function panel(){
+  const[h,b]=texts(),key=h+b;
+  if(key!==lastKey){stEl.innerHTML=`<h2>${h}</h2><p>${b}</p>`;lastKey=key}
+  document.getElementById('c1').textContent=S.c.toMeso;
+  document.getElementById('c2').textContent=S.c.toMicro;
+  document.getElementById('c3').textContent=S.c.cmp;
+  document.getElementById('c3s').textContent=S.c.joins?`leader checks, about ${(S.c.cmp/S.c.joins).toFixed(1)} per insertion`:'leader checks';
+  document.getElementById('c4').textContent=Math.round(S.c.act).toLocaleString();
+  playB.textContent=paused?'Play':'Pause';
+}
+
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(!paused){
+    const sp=+spd.value;
+    if(S.ep){S.ep.t+=dt*sp;if(S.ep.t>=epLen(S.ep)){const ty=S.ep.type;S.ep=null;if(ty==='exit')fresh()}}
+    else{let d=dt*sp*(ff?6:1);while(d>0&&!S.ep){const h=Math.min(d,.02);world(h);d-=h}if(S.ep)ff=false}
+  }
+  draw();panel();
+  requestAnimationFrame(frame);
+}
+playB.addEventListener('click',()=>{paused=!paused;lastKey=''});
+nextB.addEventListener('click',()=>{if(S.ep)S.ep.t=epLen(S.ep);ff=true;paused=false;lastKey=''});
+resetB.addEventListener('click',()=>{fresh();ff=false});
+const ro=new ResizeObserver(()=>{W=fig.clientWidth||W});ro.observe(fig);
+fresh();
+requestAnimationFrame(frame);
+}
+</script>
+</body></html>

@@ -224,6 +224,7 @@ class CalRoute101_3_withMeso(name: String = "CalRoute101_3_withMeso", reps: Int 
                           route.pathway(laneID).removeFromAlist (this)  // leave the micro lane BEFORE choosing a lane
                           inMicro = false
                       end if
+                      route.pathway.foreach (_.countToMeso (this))      // micro -> meso handoff, counted by the lane left
                       if seg > 0 then laneID = route.rampLaneMove (this, seg)   // SIMPLE ramp-lane rule (same as micro)
                       route.mesoLink(laneID)(seg).move ()
                   else

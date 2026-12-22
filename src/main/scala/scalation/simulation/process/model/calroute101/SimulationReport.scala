@@ -20,9 +20,8 @@ import scalation.simulation.process.config.PeMSDemand
 import scalation.simulation.process.config.PeMSDataHelper
 
 import scala.collection.mutable.ArrayBuffer
-import scala.math.{abs, sqrt}
 
-import SimulationReport.{naiveMSE, skillOf, seriesMetrics}
+import SimulationReport.seriesMetrics
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 /** The `MacroMetrics` case class holds macro-level validation metrics per sensor.
@@ -31,17 +30,15 @@ import SimulationReport.{naiveMSE, skillOf, seriesMetrics}
  *  @param rmse    Root Mean Squared Error
  *  @param mean    Mean of observed (PeMS) values
  *  @param nrmse   Normalized RMSE (as percentage, *100)
- *  @param nmae    Normalized MAE (as percentage, *100): the per-cell MAE over the observed
- *                 per-cell mean (station) or the lane MAE over the observed lane mean (lane),
- *                 so numerator and denominator are on the same scale
+ *  Station level and lane level use the same formulas (`seriesMetrics`); only the series
+ *  differs: the station series (flow: lane sum; speed: flow-weighted lane mean) or one lane.
+ *  @param nmae    Normalized MAE (as percentage, *100): MAE over the observed mean of the series
  *  @param skill   Skill score 1 - MSE / MSE_naive, where the naive prediction of a bin is the
- *                 previous bin of the observed lane (the reference `Fit.mase` uses); 1 = perfect,
+ *                 previous bin of the observed series (the reference `Fit.mase` uses); 1 = perfect,
  *                 0 = no better than carrying the last PeMS bin forward, < 0 = worse
  *  @param smape   Symmetric Mean Absolute Percentage Error
  *  @param simMean Mean of simulated values, computed the same way as `mean`
- *  @param seriesRmse RMSE between the observed and simulated station series over the
- *                    time rows (flow: lane sum; speed: flow-weighted lane mean); for a
- *                    single lane it equals `rmse`
+ *  @param seriesRmse equal to `rmse` (kept for the `series_rmse` CSV column)
  */
 case class MacroMetrics (r2: Double, mae: Double, rmse: Double, mean: Double, nrmse: Double, nmae: Double,
                          skill: Double, smape: Double, simMean: Double, seriesRmse: Double)
@@ -102,7 +99,10 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
     private object TestFit extends Fit (dfr = nParams, df = nRows - nParams)
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    /** Compute macro-level validation metrics for two matrices.
+    /** Compute station-level validation metrics for two matrices.  Every metric is
+     *  computed on the station series (one value per time row), never on the lane
+     *  cells: the lanes are combined first, then `seriesMetrics` compares the observed
+     *  and simulated station series, the same function `microValidation` uses per lane.
      *  @param sim     simulated data matrix
      *  @param obs     observed data matrix (PeMS)
      *  @param isFlow  true for flow (sum across lanes), false for speed (flow-weighted
@@ -112,9 +112,6 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
      */
     private def macroValidation (sim: MatrixD, obs: MatrixD, isFlow: Boolean = true,
                                  simW: MatrixD = null, obsW: MatrixD = null): MacroMetrics =
-        val n = obs.dim * obs.dim2
-        val e = obs - sim
-
         // Station series per time row:
         //   Flow  → sum across lanes (total station flow per interval)
         //   Speed → flow-weighted mean across lanes (PeMS station speed); a lane with no
@@ -129,61 +126,13 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
                     v(i) = if den > 0.0 then num / den else 0.0
                 }
                 v
-        val obsSeries    = stationSeries (obs, obsW)
-        val simSeries    = stationSeries (sim, simW)
-        val obsMeanTotal = obsSeries.mean                            // mean over time of the station series
-        val simMeanTotal = simSeries.mean
-        val seriesRmse   = sqrt ((obsSeries - simSeries).normSq / obs.dim)
+        val obsSeries = stationSeries (obs, obsW)
+        val simSeries = stationSeries (sim, simW)
 
-        // R² - Coefficient of determination (use per-cell calculation)
-        val obsCellMean = obs.mean.sum / obs.dim2                    // per-cell mean for R²
-        val sse = e.normFSq
-        val sst = (obs - obsCellMean).normFSq
-        val r2 = 1.0 - sse / sst
-        
-        // MAE - Mean Absolute Error (per cell)
-        var maeSum = 0.0
-        cfor (0, obs.dim) { i =>
-            cfor (0, obs.dim2) { j =>
-                maeSum += abs(e(i, j))
-            }
-        }
-        val mae = maeSum / n
-        
-        // RMSE - Root Mean Squared Error (per cell)
-        val rmse = sqrt(sse / n)
-        
-        // NRMSE*100 - station error in percent: the error of the station series (lane sum
-        // for flow, flow-weighted lane mean for speed) over the mean of the observed series,
-        // so numerator and denominator are on the same scale.  The per-cell `rmse` above is
-        // a one-lane error and must not be divided by a four-lane total.  Lane NRMSE is in
-        // `microValidation`, where a lane is its own series.
-        val nrmse100 = if obsMeanTotal != 0.0 then (seriesRmse / obsMeanTotal) * 100.0 else seriesRmse * 100.0
-
-        // NMAE*100 - per-cell MAE over the observed per-cell mean (one lane over one lane);
-        // unlike NRMSE it is not a station-series error, so the denominator is `obsCellMean`,
-        // not the station total.
-        val nmae100 = if obsCellMean != 0.0 then (mae / obsCellMean) * 100.0 else mae * 100.0
-
-        // Skill - 1 - MSE / MSE_naive over all cells; every lane column has the same number
-        // of bin-to-bin steps, so the naive MSE of the station is the mean over the lanes.
-        var naiveSum = 0.0
-        cfor (0, obs.dim2) { j => naiveSum += naiveMSE (obs.col(j)) }
-        val sse1  = sse - e(0).normSq                                        // drop the first bin of every lane, as naiveMSE
-        val skill = skillOf (sse1 / ((obs.dim - 1) * obs.dim2), naiveSum / obs.dim2)
-
-        // SMAPE - Symmetric Mean Absolute Percentage Error
-        var smapeSum = 0.0
-        cfor (0, obs.dim) { i =>
-            cfor (0, obs.dim2) { j =>
-                val o = obs(i, j)
-                val s = sim(i, j)
-                if (o + s) > 0 then smapeSum += 2.0 * abs(o - s) / (abs(o) + abs(s))
-            }
-        }
-        val smape = 100.0 * smapeSum / n
-
-        MacroMetrics(r2, mae, rmse, obsMeanTotal, nrmse100, nmae100, skill, smape, simMeanTotal, seriesRmse)
+        // All metrics (R², MAE, RMSE, NRMSE, NMAE, skill, sMAPE, means) on the station
+        // series, through ScalaTion's FitM.diagnose: the same code as a lane or a ramp.
+        // Its RMSE is sqrt (SSE / T) of the station series, so NRMSE is unchanged.
+        seriesMetrics (obsSeries, simSeries)
     end macroValidation
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::

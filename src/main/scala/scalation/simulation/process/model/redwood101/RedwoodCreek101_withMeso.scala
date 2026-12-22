@@ -261,6 +261,7 @@ class RedwoodCreek101_withMeso (name: String = "RedwoodCreek101_withMeso", reps:
             cfor (from, to) { seg =>
                 if route.mesoSegs.contains (seg) then    // Meso link for this segment
                     leaveMicro ()                        // leave the micro lane BEFORE choosing a lane
+                    route.pathway.foreach (_.countToMeso (this))   // micro -> meso handoff, counted by the lane left
                     if seg > 0 && subtype < numLanes then laneID = route.rampLaneMove (this, seg)   // ramp cars stay in L5 (same as micro)
                     route.mesoLink(laneID)(seg).move ()
                 else
