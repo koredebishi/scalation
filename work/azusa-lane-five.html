@@ -1,0 +1,66 @@
+<div id="azusa-lane-five" class="tabular-nums">
+<h2>I-210 westbound · Azusa →</h2>
+<div class="text-small">PeMS vehicle counts · Dec 3, 2024 · 06:00–18:00</div>
+<div class="viz-controls" style="margin-top:14px">
+<button class="btn" aria-pressed="true">Continue L5</button>
+<button class="btn" aria-pressed="false">Merge into L4</button>
+</div>
+<svg width="100%" height="354" role="img" style="display:block;font-family:inherit"></svg>
+<div aria-live="polite" class="result"></div>
+<hr>
+<div class="text-small">Assumed ramp order · S9 → NB exit → NB entrance → S10 → SB entrance (+1,880)</div>
+<div class="text-small">Measured at S10 · 71,502 vehicles across five lanes</div>
+</div>
+<script>
+(()=>{
+const root=document.getElementById('azusa-lane-five'),svg=root.querySelector('svg'),buttons=root.querySelectorAll('button')
+let merge=false
+function draw(){
+ const w=svg.clientWidth
+ if(!w)return
+ const a=48,b=w-74,d=b-a,x=t=>a+d*t,ink='var(--foreground)',blue='var(--viz-series-1)',accent='var(--viz-series-2)',small=w<440
+ const label=(u,v,s,size=13,anchor='middle',bold=400)=>`<text x="${u}" y="${v}" text-anchor="${anchor}" font-size="${size}" font-weight="${bold}" fill="${ink}">${s}</text>`
+ const line=(p,c=ink,n=1,o=1,dash='')=>`<path d="${p}" fill="none" stroke="${c}" stroke-width="${n}" opacity="${o}" stroke-dasharray="${dash}"/>`
+ let marks=label(a,24,small?'S9':'S9 · Azusa 2',14,'middle',600)+label(b,24,small?'S10':'S10 · Azusa 1',14,'middle',600)+label(a,44,'68,613')+label(b,44,'71,502')+label(x(.5),36,'≈ 160 m',12)
+ marks+=line(`M${a} 54V61H${b}V54`,ink,1,.45)
+ marks+=`<rect y="78" width="${w}" height="148" fill="${ink}" opacity=".055"/>`
+ const off=`M${x(.10)} 207.5 C${x(.24)} 207.5 ${x(.23)} 272 ${x(.34)} 294`
+ const on=`M${x(.40)} 294 Q${x(.48)} 244.5 ${x(.60)} 244.5 `+(merge?`C${x(.76)} 244.5 ${x(.76)} 207.5 ${x(.91)} 207.5`:`H${w}`)
+ marks+=line(off,ink,30,.07)+line(on,accent,30,.15)
+ for(let i=0;i<4;i++){
+  const y=96.5+i*37
+  marks+=line('M0 '+(y-18.5)+'H'+w,ink,1,.32,i?'9 7':'')
+  marks+=label(18,y+4,'L'+(i+1),12)+line(`M32 ${y}H${b+10}`,blue,2,.68)
+  marks+=line(`M${x(.52)-7} ${y-5}l8 5 -8 5`,blue,2)
+  marks+=label(w-4,y+4,['20,831','18,429','13,680','12,624'][i],13,'end')
+ }
+ marks+=line(`M0 226H${w}`,ink,1,.35,'8 6')+line(off,blue,3)+line(on,accent,4)
+ marks+=line(`M${x(.34)-10} 290L${x(.34)} 294l-1 -11`,blue,2)
+ if(!merge)marks+=line(`M${x(.86)-8} 239.5l8 5 -8 5`,accent,3)
+ else marks+=line(`M${x(.91)-8} 202.5l8 5 -8 5`,accent,3)
+ for(const u of [a,b]){
+  marks+=line(`M${u} 70V${u===a?228:264}`,ink,1.5,.7)
+  for(let i=0;i<(u===a?4:5);i++)marks+=`<circle cx="${u}" cy="${96.5+37*i}" r="5" fill="var(--background)" stroke="${i===4?accent:blue}" stroke-width="2.5"/>`
+ }
+ marks+=label(w-4,249,'5,938',14,'end',600)+label(b,281,merge?'L5 omitted':'L5',12,'middle',600)
+ marks+=label(x(.34)-6,317,'NB exit',13,'end')+label(x(.34)-6,336,'−3,737',14,'end',600)
+ marks+=label(x(.40)+6,317,'NB entrance',13,'start')+label(x(.40)+6,336,'+6,110',14,'start',600)
+ svg.innerHTML=marks
+ svg.setAttribute('aria-label',merge?'Ramp traffic merges into lane four before S10. The measured fifth lane has no modeled counterpart.':'Four lanes pass S9. The NB entrance continues in a fifth lane past S10.')
+}
+function show(state){
+ merge=state?.modelContent?.merge===true
+ buttons.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===Number(merge))))
+ root.querySelector('.result').textContent=merge?'Four modeled lanes · 5,938 observed L5 vehicles without a matching lane':'Five modeled lanes · NB entrance count exceeds L5 by 172 vehicles'
+ draw()
+}
+buttons.forEach((btn,i)=>btn.onclick=()=>{
+ const state={modelContent:{merge:i===1},privateContent:null}
+ show(state)
+ window.openai?.setWidgetState?.(state)?.catch(()=>{})
+})
+show(window.openai?.widgetState)
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState)show(e.detail.globals.widgetState)})
+new ResizeObserver(draw).observe(svg)
+})()
+</script>

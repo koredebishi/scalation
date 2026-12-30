@@ -60,8 +60,17 @@ class Junction (name: String, jTime: Variate, at: Array [Double], nt: Int, nl: I
         this(name, Sharp(1.0), Array(xy._1, xy._2, 20.0, 20.0), nt, nl, null)
     end this
 
+    /** Drawing only.  `visible`: whether the junction itself is drawn; a hidden one is
+     *  still created as a node (lane edges attach to it, `Animator.createEdge`), at
+     *  zero size, which the animator does not draw.  `drawJump`: whether a crossing
+     *  moves the car's token to the junction point (`jump`); recording is unchanged.
+     */
+    var visible  = true
+    var drawJump = true
+
     override def display(): Unit =
-        director.animate(this, CreateNode, purple, Ellipse(), at)
+        val pts = if visible then at else Array(at(0), at(1), 0.0, 0.0)      // zero size: not drawn
+        director.animate(this, CreateNode, purple, Ellipse(), pts)
     end display
 
     override def toString: String = name
@@ -173,7 +182,7 @@ class Junction (name: String, jTime: Variate, at: Array [Double], nt: Int, nl: I
         onJunction += 1
         director.log.trace(this, s"jump for $duration", actor, director.clock)
 
-        director.animate(actor, MoveToken, null, null, Array(at(0) + RAD, at(1) + RAD))
+        if drawJump then director.animate(actor, MoveToken, null, null, Array(at(0) + RAD, at(1) + RAD))
         actor.schedule(duration)
         actor.yieldToDirector()
         accum(onJunction)

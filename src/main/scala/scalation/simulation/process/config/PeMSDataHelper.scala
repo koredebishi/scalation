@@ -88,7 +88,7 @@ object PeMSDataHelper:
         require(rampIdx < demand.ramps.length, s"Ramp index $rampIdx out of range (${demand.ramps.length} ramps)")
         
         val rampFile = demand.ramps(rampIdx).anchorFile
-        val fullPath = s"Ramps_VDS_${demand.dataDir.replace("Mainline_VDS_", "")}/$rampFile"
+        val fullPath = s"${rampDirOf (demand.dataDir)}/$rampFile"
         
         PeMSDataLoader.loadRampSensor(fullPath, window, layout)
     end loadRampSensor
@@ -106,10 +106,21 @@ object PeMSDataHelper:
         layout: ColumnLayout = PeMSDataLoader.DefaultRampLayout
     ): Array[MatrixD] =
         val rampFiles = demand.ramps.map(_.anchorFile)
-        val rampDir = s"Ramps_VDS_${demand.dataDir.replace("Mainline_VDS_", "")}"
-        
+        val rampDir = rampDirOf (demand.dataDir)
+
         PeMSDataLoader.loadRampSensors(rampDir, rampFiles, window, layout)
     end loadAllRampSensors
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** The ramp folder that goes with a mainline folder.  A nested folder
+     *  (".../Mainline_VDS_X/<day>") maps to ".../Ramps_VDS_X/<day>"; any other
+     *  folder keeps the original rule ("Ramps_VDS_" + the folder without "Mainline_VDS_").
+     *  @param dataDir  the mainline data folder
+     */
+    private def rampDirOf (dataDir: String): String =
+        if dataDir.contains ("/Mainline_VDS_") then dataDir.replace ("/Mainline_VDS_", "/Ramps_VDS_")
+        else s"Ramps_VDS_${dataDir.replace("Mainline_VDS_", "")}"
+    end rampDirOf
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     /** Extract the mainline sensor filename for a specific sensor index.
@@ -152,6 +163,9 @@ object PeMSDataHelper:
                      "4-401833ML.csv", "5-401929ML.csv")
             case d if d.startsWith ("Mainline_VDS_I210W_Pasadena") =>              // one folder per day
                 List ("1-717649ML.csv", "2-717644ML.csv", "3-717642ML.csv", "4-717637ML.csv")
+            case d if d.startsWith ("I210W_Glendora_Azusa/Mainline_VDS_I210W_Glendora_Azusa") =>   // one folder per day
+                List ("1-717694ML.csv", "2-772954ML.csv", "3-772933ML.csv", "4-717688ML.csv", "5-717686ML.csv",
+                      "6-772918ML.csv", "7-717685ML.csv", "8-772902ML.csv", "9-717682ML.csv", "10-717678ML.csv")
             case _ =>
                 // Fallback: try to derive from anchor file
                 List(demand.mainline.anchorFile)

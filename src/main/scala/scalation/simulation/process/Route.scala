@@ -313,14 +313,26 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
      *  @param dk         density difference (veh/km) that makes a car spread inward
      *  @param lookAhead  metres of lane ahead compared by the spread rule
      *  @param safeBrake  braking (m/s^2) nobody may exceed because of a lane change
+     *  @param zip        whether a car at a lane end merges by the zipper (`zipperMerge`)
+     *                    instead of waiting for a gap (`waitToMerge`); default off
      */
     def setMergeLayout (aux: Int, auxOn: Set [Int], zones: Set [Int], dk: Double = 6.0,
-                        lookAhead: Double = 200.0, safeBrake: Double = 4.0): Unit =
+                        lookAhead: Double = 200.0, safeBrake: Double = 4.0, zip: Boolean = false): Unit =
         require (aux > 0 && aux < pathway.length, s"Route $name: merge lane $aux is not a lane")
         auxLane = aux; auxSegs = auxOn; zoneSegs = zones
         spreadDk = dk; window = lookAhead; bSafe = safeBrake
+        zipper = zip
+        if zip && zipLog == null then                                  // TEST: zipper diagnostic, remove after one run
+            zipLog = new EasyWriter ("simulation/i210wga/micro", "zipper_checks.csv")
+            zipLog.println ("kind,t,seg,carT0,pass,gapAhead,gapBehind,needed,vCar,vLdr,vFol,yielder,qSize")
+            zipLog.flush ()
+        end if
         laneEndQueue.clear ()
         entryQueue.clear ()
+        zipVmax.clear ()
+        zipFor.clear ()
+        zipYielder.clear ()
+        zipLast.clear ()
         for s <- 1 until segments if isLaneEnd (s) do
             laneEndQueue(s) = new WaitQueue (s"${name}_laneEnd_$s", pathway(aux).seg(s).from.at)
         for s <- 0 until segments if isEntry (s) do
@@ -459,9 +471,10 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
      *  @param seg  the segment index it is about to drive
      */
     def driveSegmentMerge (car: Vehicle, seg: Int): Unit =
-        restoreSpeed (car)                                               // cooperation lasts one segment
+        if ! zipVmax.contains (car) then restoreSpeed (car)             // cooperation lasts one segment; a zipper yield lasts to release
         val lane = car.laneID
-        if lane == auxLane && isLaneEnd (seg) then waitToMerge (car, seg)
+        if lane == auxLane && isLaneEnd (seg) then
+            if zipper then zipperMerge (car, seg) else waitToMerge (car, seg)
         else
             var target = if lane == auxLane then lane else laneChangeMove (car, seg)   // rule 1
             if target == lane then target = mergeLaneMove (car, seg)
@@ -473,6 +486,7 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
             if car.laneID != auxLane && isEntry (seg) then wakeEntry (seg)   // it left the merge lane at the entry
         end if
         passLaneEnd (car, seg)
+        zipPass (car)                                                    // a zipper yielder crossing a junction
         pathway(car.laneID).seg(seg).move ()
     end driveSegmentMerge
 
@@ -534,10 +548,12 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
         val q      = entryQueue(seg)
         val dir    = pathway(auxLane).director                          // Route itself is not a model part
         var waited = false
+        logEntry (car, seg, q)                                           // TEST
         while ! mergeLaneRoom (seg) do
             waited = true
             q.director = dir
             q.waitIn ()                                                  // woken by `wakeEntry`
+            logEntry (car, seg, q)                                       // TEST
         end while
         if ! waited then q.noWait ()                                     // waiting-time statistic over every ramp car
     end awaitMergeLaneRoom
@@ -644,6 +660,166 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
 
     /** A copy of the lane-end waiting queues (segment -> queue), for reporting waiting times. */
     def laneEndQueues: Map [Int, WaitQueue] = laneEndQueue.clone ()
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    //  ZIPPER MERGE (option of `driveSegmentMerge`, on with `setMergeLayout (zip = true)`)
+    //  At the end of a merge lane the merge is mandatory and cooperative: the
+    //  outer-lane car just behind the waiting car is asked to yield, i.e. its desired
+    //  speed drops to `zipYieldFrac` of the insertion speed, so IDM's own free-road
+    //  term slows it and a gap opens; the waiting car enters when `forcedGapOK` passes.
+    //  Turns alternate: the car that yielded last is not asked by the next merging car,
+    //  so the two streams take turns (1:1) when the outer lane is full.
+    //  Events only (no polling): the waiting car is woken by an outer-lane car crossing
+    //  the junction past the lane end (`passLaneEnd`) and by its yielder crossing a junction.
+    //  With the option off the maps stay empty and `driveSegmentMerge` is unchanged.
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+    private var zipper       = false                                // zipper at lane ends (setMergeLayout)
+    private val zipYieldFrac = 0.5                                  // ASSUMPTION: yield speed = 0.5 x insertion speed (to calibrate)
+    private val zipVmax      = Map [Vehicle, Double] ()             // yielding car -> its own desired speed
+    private val zipFor       = Map [Vehicle, Int] ()                // yielding car -> the lane end it yields at
+    private val zipYielder   = Map [Int, Vehicle] ()                // lane end -> the car yielding there now
+    private val zipLast      = Map [Int, Vehicle] ()                // lane end -> the car that yielded last (turn-taking)
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Zipper at a lane end: the car takes the outer lane's speed, asks the outer-lane
+     *  car behind it to yield, and waits in the lane end's queue until `forcedGapOK`
+     *  passes; then it enters the outer lane and its yielder is released.
+     *  @param car  the vehicle at the lane end
+     *  @param seg  the first segment past the lane end
+     */
+    private def zipperMerge (car: Vehicle, seg: Int): Unit =
+        val q      = laneEndQueue(seg)
+        val target = auxLane - 1
+        val dir    = pathway(auxLane).director                          // Route itself is not a model part
+        var waited = false
+        car.velocity = insertionSpeed (car, seg)                        // enter at the outer lane's speed
+        logLaneEnd (car, seg, q)                                         // TEST
+        while ! forcedGapOK (car, target) do
+            askYield (car, seg)
+            waited = true
+            q.director = dir
+            q.waitIn ()                                                  // woken by `wakeLaneEnd`
+            car.velocity = insertionSpeed (car, seg)
+            logLaneEnd (car, seg, q)                                     // TEST
+        end while
+        if ! waited then q.noWait ()                                     // waiting-time statistic over every arrival
+        changeLane (auxLane, target, car, seg)
+        releaseYielder (seg)                                             // it now follows the merged car
+    end zipperMerge
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Ask the outer-lane car just behind `car` (within `coopReach`) to yield at lane
+     *  end `endSeg`: not the car that yielded last there (turns alternate), not a car
+     *  already yielding.  If a different car is behind now, the old yielder is released.
+     *  @param car     the vehicle waiting at the lane end
+     *  @param endSeg  the first segment past the lane end
+     */
+    private def askYield (car: Vehicle, endSeg: Int): Unit =
+        val outer   = pathway(auxLane - 1)
+        val pos     = car.corridorPos                                   // same frame in every lane
+        val ldr     = outer.leaderAt (pos)                              // outer-lane car ahead of it
+        val fol     = if ldr != null then ldr.follower                  // outer-lane car behind it, or
+                      else outer.getFirst                               //   nobody ahead -> the front car is behind
+        val current = zipYielder.get (endSeg)
+        val same    = current.exists (_ eq fol)                         // already yielding to it
+        if current.nonEmpty && ! same then releaseYielder (endSeg)      // someone else is behind now
+
+        val inReach = fol != null && pos - fol.corridorPos <= coopReach
+        val hadTurn = zipLast.get (endSeg).exists (_ eq fol)            // it yielded last: the turn passes on
+        val busy    = fol != null && zipFor.contains (fol)              // yielding at another lane end
+        if ! same && inReach && ! hadTurn && ! busy then
+            val own = coopVmax.remove (fol).getOrElse (fol.vmax)        // its own desired speed, not a cooperation speed
+            zipVmax(fol)       = own
+            fol.vmax           = min (own, max (zipYieldFrac * car.velocity, vFloor))
+            zipFor(fol)        = endSeg
+            zipYielder(endSeg) = fol
+        end if
+    end askYield
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Release the car yielding at lane end `endSeg` (if any): back to its own desired
+     *  speed; it becomes the last yielder there.
+     *  @param endSeg  the first segment past the lane end
+     */
+    private def releaseYielder (endSeg: Int): Unit =
+        for y <- zipYielder.remove (endSeg) do
+            zipFor.remove (y)
+            coopVmax.remove (y)                                         // drop any cooperation speed taken while yielding
+            for own <- zipVmax.remove (y) do y.vmax = own
+            zipLast(endSeg) = y
+        end for
+    end releaseYielder
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** A yielding car crossing a junction: if it has left the outer lane or passed the
+     *  lane end, release it; either way wake the car waiting there to look again.
+     *  @param car  the vehicle crossing a junction (any car; only a yielder counts)
+     */
+    private def zipPass (car: Vehicle): Unit =
+        for endSeg <- zipFor.get (car) do
+            val endPos = pathway(auxLane).cumLen(endSeg)                // the lane end, in the corridorPos frame
+            val passed = car.laneID != auxLane - 1 || car.corridorPos >= endPos
+            if passed then releaseYielder (endSeg)
+            wakeLaneEnd (endSeg)
+        end for
+    end zipPass
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    // TEST: zipper diagnostic, remove after one run.  One CSV row per merge check
+    // (log/simulation/i210wga/micro/zipper_checks.csv), only when the zipper is on.
+    // A car is keyed by its arrival time (carT0); an empty field means no such car.
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+    private var zipLog: EasyWriter = null                           // TEST
+
+    /** TEST: a number for the CSV, or an empty field when it is infinite or NaN. */
+    private def csvNum (x: Double): String =
+        if x.isFinite then f"$x%.2f" else ""
+
+    /** TEST: log one lane-end check, with the same gap terms `forcedGapOK` compares.
+     *  `yielder` = 1 when a yielder is assigned at the time of the check.
+     */
+    private def logLaneEnd (car: Vehicle, seg: Int, q: WaitQueue): Unit =
+        if zipLog != null then
+            val toPath    = pathway(auxLane - 1)
+            val pos       = car.corridorPos
+            val ldr       = toPath.leaderAt (pos)
+            val fol       = if ldr != null then ldr.follower else toPath.getFirst
+            val gapAhead  = if ldr != null then ldr.corridorPos - pos - Vehicle.len else Double.PositiveInfinity
+            val gapBehind = if fol != null then pos - fol.corridorPos - Vehicle.len else Double.PositiveInfinity
+            val closing   = if fol != null then max (0.0, fol.velocity - car.velocity) else 0.0
+            val needed    = Vehicle.s + closing * closing / (2.0 * (abs (Vehicle.bmax) + Vehicle.amax))
+            val pass      = if gapAhead >= Vehicle.s && gapBehind >= needed then 1 else 0
+            val vLdr      = if ldr != null then ldr.velocity else Double.NaN
+            val vFol      = if fol != null then fol.velocity else Double.NaN
+            val yielder   = if zipYielder.contains (seg) then 1 else 0
+            val clock     = pathway(auxLane).director.clock
+            zipLog.println (s"laneEnd,${csvNum (clock)},$seg,${csvNum (car.arrivalT)},$pass," +
+                            s"${csvNum (gapAhead)},${csvNum (gapBehind)},${csvNum (needed)}," +
+                            s"${csvNum (car.velocity)},${csvNum (vLdr)},${csvNum (vFol)},$yielder,${q.size}")
+            zipLog.flush ()
+        end if
+    end logLaneEnd
+
+    /** TEST: log one merge-lane entry check (`mergeLaneRoom`): gapAhead is the room
+     *  from the entry to the nearest merge-lane car at or ahead of it.
+     */
+    private def logEntry (car: Vehicle, seg: Int, q: WaitQueue): Unit =
+        if zipLog != null then
+            val aux      = pathway(auxLane)
+            val entry    = aux.cumLen(seg)
+            val ahead    = aux.leaderAt (entry - 1e-6)
+            val gapAhead = if ahead != null then ahead.corridorPos - entry - Vehicle.len else Double.PositiveInfinity
+            val pass     = if mergeLaneRoom (seg) then 1 else 0
+            val vLdr     = if ahead != null then ahead.velocity else Double.NaN
+            val clock    = aux.director.clock
+            zipLog.println (s"entry,${csvNum (clock)},$seg,${csvNum (car.arrivalT)},$pass," +
+                            s"${csvNum (gapAhead)},,${csvNum (Vehicle.s)}," +
+                            s"${csvNum (car.velocity)},${csvNum (vLdr)},,,${q.size}")
+            zipLog.flush ()
+        end if
+    end logEntry
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 

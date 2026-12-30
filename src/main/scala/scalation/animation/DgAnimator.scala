@@ -755,7 +755,9 @@ class DgAnimator (_title: String, fgColor: Color = black, bgColor: Color = white
             val labelFont  = new Font ("SansSerif", java.awt.Font.BOLD, 11)
             val signFont   = new Font ("SansSerif", java.awt.Font.BOLD, 10)
             var nodeIdx = 0
-            for node <- nodes do
+            // A zero-size node (a hidden junction, `Junction.visible`) is skipped: no shape, label
+            // or sign; it holds no tokens, since no car jumps it.  Signs count drawn nodes only.
+            for node <- nodes if node.shape.getBounds2D.getWidth > 0.0 do
                 g2d.setPaint (node.color)
                 g2d.fill (node.shape)
                 g2d.setPaint (fgColor)

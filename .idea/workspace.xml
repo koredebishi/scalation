@@ -24,21 +24,10 @@
       <change beforePath="$PROJECT_DIR$/docs/PADS-Fire-AI/references.bib" beforeDir="false" afterPath="$PROJECT_DIR$/docs/PADS-Fire-AI/PADS-2027/references.bib" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/PADS-Fire-AI/sigconf.tex" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/PADS-Fire-AI/software.bib" beforeDir="false" afterPath="$PROJECT_DIR$/docs/PADS-Fire-AI/PADS-2027/software.bib" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/project/target/streams/compile/compileIncremental/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/project/target/streams/compile/compileIncremental/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/project/target/streams/compile/copyResources/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/project/target/streams/compile/copyResources/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/project/target/streams/compile/incOptions/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/project/target/streams/compile/incOptions/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/target/streams/_global/updateSbtClassifiers/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/target/streams/_global/updateSbtClassifiers/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/target/streams/compile/bloopGenerate/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/target/streams/compile/bloopGenerate/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/target/streams/compile/bloopPostGenerate/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/target/streams/compile/bloopPostGenerate/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/target/streams/compile/compileIncremental/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/target/streams/compile/compileIncremental/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/target/streams/compile/copyResources/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/target/streams/compile/copyResources/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/project/target/streams/compile/incOptions/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/project/target/streams/compile/incOptions/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/Pathway.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/Pathway.scala" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/calroute101/CalRoute101_3_withMeso.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/calroute101/CalRoute101_3_withMeso.scala" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/calroute101/ReplicationRun.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/calroute101/ReplicationRun.scala" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/calroute101/SimulationReport.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/calroute101/SimulationReport.scala" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/i210w/I210W_withMeso.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/i210w/I210W_withMeso.scala" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/redwood101/RedwoodCreek101_withMeso.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/model/redwood101/RedwoodCreek101_withMeso.scala" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/animation/DgAnimator.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/animation/DgAnimator.scala" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/Junction.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/Junction.scala" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/Route.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/Route.scala" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/config/PeMSDataHelper.scala" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/scala/scalation/simulation/process/config/PeMSDataHelper.scala" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/BiMap$package.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/BiMap$package.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/BiMap$package.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/BiMap$package.tasty" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/BiMap.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/BiMap.class" afterDir="false" />
@@ -171,6 +160,10 @@
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/CommandType.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/CommandType.tasty" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/Counter.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/Counter.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/Counter.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/Counter.tasty" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator$.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator$.class" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator$Canvas.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator$Canvas.class" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator$VehicleState$.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator$VehicleState$.class" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator$VehicleState.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator$VehicleState.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/DgAnimator.tasty" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/Dgraph$package.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/animation/Dgraph$package.class" afterDir="false" />
@@ -4443,6 +4436,7 @@
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/IntegratorType.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/IntegratorType.tasty" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Joinable.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Joinable.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Joinable.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Joinable.tasty" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Junction$.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Junction$.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Junction.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Junction.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Junction.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/Junction.tasty" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/KraussDynamics.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/KraussDynamics.class" afterDir="false" />
@@ -4561,6 +4555,7 @@
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/ODESolverType.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/ODESolverType.tasty" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSArrivals.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSArrivals.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSArrivals.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSArrivals.tasty" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSDataHelper$.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSDataHelper$.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSDataHelper.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSDataHelper.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSDataHelper.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSDataHelper.tasty" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSDataLoader.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/simulation/process/config/PeMSDataLoader.class" afterDir="false" />
@@ -4978,15 +4973,6 @@
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/unicodeTest3.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/unicodeTest3.tasty" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/valueTypeTest.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/valueTypeTest.class" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/valueTypeTest.tasty" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/classes/scalation/valueTypeTest.tasty" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/scalation_3-0.1.0-SNAPSHOT.jar" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/scalation_3-0.1.0-SNAPSHOT.jar" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/scala-3.8.2/zinc/inc_compile_3.zip" beforeDir="false" afterPath="$PROJECT_DIR$/target/scala-3.8.2/zinc/inc_compile_3.zip" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/streams/compile/_global/_global/compileOutputs/previous" beforeDir="false" afterPath="$PROJECT_DIR$/target/streams/compile/_global/_global/compileOutputs/previous" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/streams/compile/compileIncremental/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/target/streams/compile/compileIncremental/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/streams/compile/copyResources/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/target/streams/compile/copyResources/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/streams/compile/incOptions/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/target/streams/compile/incOptions/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/streams/compile/packageBin/_global/streams/inputs" beforeDir="false" afterPath="$PROJECT_DIR$/target/streams/compile/packageBin/_global/streams/inputs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/streams/compile/packageBin/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/target/streams/compile/packageBin/_global/streams/out" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/target/streams/compile/run/_global/streams/out" beforeDir="false" afterPath="$PROJECT_DIR$/target/streams/compile/run/_global/streams/out" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -5055,7 +5041,7 @@
         <entry key="$PROJECT_DIR$" value="main" />
       </map>
     </option>
-    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$/docs/PADS-Fire-AI" />
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
   <component name="GitHubPullRequestSearchHistory">{
   &quot;lastFilter&quot;: {
@@ -5128,6 +5114,7 @@
     "Application.evalFullMeso.executor": "Run",
     "Application.evalI210W.executor": "Run",
     "Application.evalI210WFullMeso.executor": "Run",
+    "Application.evalI210WGA.executor": "Run",
     "Application.evalI210WWithMeso.executor": "Run",
     "Application.evalOsmMix.executor": "Run",
     "Application.evalRedwood.executor": "Run",
@@ -5145,6 +5132,7 @@
     "Application.i210wFlowBySensor.executor": "Run",
     "Application.i210wFlowProfile.executor": "Run",
     "Application.i210wSpeedBySensor.executor": "Run",
+    "Application.i210wgaConfigTest.executor": "Run",
     "Application.idmFluxTest.executor": "Run",
     "Application.jacksonNetTest.executor": "Run",
     "Application.lwrPDETest.executor": "Run",
@@ -5186,6 +5174,7 @@
     "Application.runFreewayMesoIdm.executor": "Run",
     "Application.runFreewayRouteMesoIdm.executor": "Run",
     "Application.runI210W.executor": "Run",
+    "Application.runI210WGA.executor": "Run",
     "Application.runI210W_withMeso.executor": "Run",
     "Application.runMesoSpec.executor": "Run",
     "Application.runMesoSpecMaudeIdmTable.executor": "Run",
@@ -5238,7 +5227,7 @@
     "com.intellij.ml.llm.matterhorn.ej.ui.settings.DefaultAutoModeForALLUsers.v1": "true",
     "com.intellij.ml.llm.matterhorn.ej.ui.settings.DefaultModelSelectionForGA.v1": "true",
     "copilot.chat.legacySessionMetadata.migrated": "true",
-    "git-widget-placeholder": "main",
+    "git-widget-placeholder": "testing-animation",
     "ignore.virus.scanning.warn.message": "true",
     "javascript.nodejs.core.library.configured.version": "22.20.0",
     "javascript.nodejs.core.library.typings.version": "22.19.13",
@@ -5311,13 +5300,26 @@
       <recent name="scalation.simulation.process.meso.example_meso" />
     </key>
   </component>
-  <component name="RunManager" selected="Application.evalI210WFullMeso">
+  <component name="RunManager" selected="Application.evalI210WGA">
     <configuration name="evalI210WFullMeso" type="Application" factoryName="Application" temporary="true">
       <option name="MAIN_CLASS_NAME" value="scalation.simulation.process.model.i210w.evalI210WFullMeso" />
       <module name="scalation.main" />
       <extension name="coverage">
         <pattern>
           <option name="PATTERN" value="scalation.simulation.process.model.i210w.*" />
+          <option name="ENABLED" value="true" />
+        </pattern>
+      </extension>
+      <method v="2">
+        <option name="Make" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="evalI210WGA" type="Application" factoryName="Application" temporary="true">
+      <option name="MAIN_CLASS_NAME" value="scalation.simulation.process.model.i210wga.evalI210WGA" />
+      <module name="scalation.main" />
+      <extension name="coverage">
+        <pattern>
+          <option name="PATTERN" value="scalation.simulation.process.model.i210wga.*" />
           <option name="ENABLED" value="true" />
         </pattern>
       </extension>
@@ -5338,12 +5340,12 @@
         <option name="Make" enabled="true" />
       </method>
     </configuration>
-    <configuration name="evalRedwood" type="Application" factoryName="Application" temporary="true">
-      <option name="MAIN_CLASS_NAME" value="scalation.simulation.process.model.redwood101.evalRedwood" />
+    <configuration name="i210wgaConfigTest" type="Application" factoryName="Application" temporary="true">
+      <option name="MAIN_CLASS_NAME" value="scalation.simulation.process.model.i210wga.i210wgaConfigTest" />
       <module name="scalation.main" />
       <extension name="coverage">
         <pattern>
-          <option name="PATTERN" value="scalation.simulation.process.model.redwood101.*" />
+          <option name="PATTERN" value="scalation.simulation.process.model.i210wga.*" />
           <option name="ENABLED" value="true" />
         </pattern>
       </extension>
@@ -5351,25 +5353,12 @@
         <option name="Make" enabled="true" />
       </method>
     </configuration>
-    <configuration name="evalRedwoodFullMeso" type="Application" factoryName="Application" temporary="true">
-      <option name="MAIN_CLASS_NAME" value="scalation.simulation.process.model.redwood101.evalRedwoodFullMeso" />
+    <configuration name="runI210WGA" type="Application" factoryName="Application" temporary="true">
+      <option name="MAIN_CLASS_NAME" value="scalation.simulation.process.model.i210wga.runI210WGA" />
       <module name="scalation.main" />
       <extension name="coverage">
         <pattern>
-          <option name="PATTERN" value="scalation.simulation.process.model.redwood101.*" />
-          <option name="ENABLED" value="true" />
-        </pattern>
-      </extension>
-      <method v="2">
-        <option name="Make" enabled="true" />
-      </method>
-    </configuration>
-    <configuration name="evalRedwoodWithMeso" type="Application" factoryName="Application" temporary="true">
-      <option name="MAIN_CLASS_NAME" value="scalation.simulation.process.model.redwood101.evalRedwoodWithMeso" />
-      <module name="scalation.main" />
-      <extension name="coverage">
-        <pattern>
-          <option name="PATTERN" value="scalation.simulation.process.model.redwood101.*" />
+          <option name="PATTERN" value="scalation.simulation.process.model.i210wga.*" />
           <option name="ENABLED" value="true" />
         </pattern>
       </extension>
@@ -5379,11 +5368,11 @@
     </configuration>
     <recent_temporary>
       <list>
+        <item itemvalue="Application.evalI210WGA" />
+        <item itemvalue="Application.runI210WGA" />
+        <item itemvalue="Application.i210wgaConfigTest" />
         <item itemvalue="Application.evalI210WFullMeso" />
         <item itemvalue="Application.evalI210WWithMeso" />
-        <item itemvalue="Application.evalRedwoodWithMeso" />
-        <item itemvalue="Application.evalRedwoodFullMeso" />
-        <item itemvalue="Application.evalRedwood" />
       </list>
     </recent_temporary>
   </component>
@@ -5634,7 +5623,7 @@
       <workItem from="1796485139268" duration="64098000" />
       <workItem from="1796848580898" duration="32497000" />
       <workItem from="1797256662532" duration="37984000" />
-      <workItem from="1797518778723" duration="56758000" />
+      <workItem from="1797518778723" duration="157627000" />
     </task>
     <servers />
   </component>
