@@ -467,6 +467,10 @@ object IDMDynamics
             else
                 car_ahead.corridorPos - car.corridorPos
 
+        // Zipper yield: the merging car at the lane end counts as a stopped leader while it is ahead
+        val yieldGap = if car.yieldTo != null then car.yieldTo.corridorPos - car.corridorPos else Double.NaN
+        val useYield = yieldGap > 0.0 && (spacing.isNaN || yieldGap < spacing)
+
         if !spacing.isNaN then
 
             // ── DIAG (temporary) ────────────────────────────────────────
@@ -521,7 +525,9 @@ object IDMDynamics
         // placed `spacing` ahead on the follower's own t_disp scale, so the
         // integrator is unaffected by the change of frame.
         val (x_leader, v_leader): (Double, Double) =                // leader's (position, velocity)
-            if spacing.isNaN || spacing > FREERANGE then
+            if useYield then
+                (car.t_disp + yieldGap, 0.0)                        // stopped: the waiting car does not move
+            else if spacing.isNaN || spacing > FREERANGE then
                 (car.t_disp + 1000.0, car.velocity)                 // no leader, or far ahead: free-flow
             else
                 (car.t_disp + spacing, car_ahead.velocity)          // real leader, true spacing
@@ -656,7 +662,7 @@ object IDMDynamics
         // the leader's rear bumper.  Inert in the free-flow branches, where
         // x_leader is car.t_disp + 1000.0 and far out of reach.
         var x_safe = x_new
-        if car_ahead != null && x_leader - x_safe < len then
+        if (car_ahead != null || useYield) && x_leader - x_safe < len then
             x_safe = max (x_old, x_leader - len)                       // hold, never reach the leader
 
         // A vehicle never travels backwards, whatever the integrator returned.
@@ -672,6 +678,8 @@ object IDMDynamics
 
         car.t_disp += new_disp - car.disp                              // update total position
         car.disp    = new_disp                                         // update displacement on segment
+
+        if useYield && car.yieldWake != null then car.yieldWake ()     // Route checks whether the merge can happen now
     end updateM
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::

@@ -50,6 +50,10 @@ abstract class Vehicle (name_ : String, director: Model)
     var prevSegId: Int = -1                // previous segment id (before current segId)
     var segmentEnterTime: Double = -1.0    // simulation clock when entering current segment
 
+    // Zipper yield (set and cleared only by Route.askYield / releaseYielder)
+    var yieldTo: Vehicle = null            // merging car standing at a lane end: IDM treats it as a stopped leader
+    var yieldWake: () => Unit = null       // Route's check, run on each of this car's ticks while it yields
+
     // DIAG (temporary): previous tick's leader and spacing, so `Dynamics.updateM`
     // can print the single tick where spacing first goes negative instead of
     // every tick afterwards.  Remove with the [flip] block in Dynamics.

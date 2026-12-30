@@ -322,14 +322,14 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
         auxLane = aux; auxSegs = auxOn; zoneSegs = zones
         spreadDk = dk; window = lookAhead; bSafe = safeBrake
         zipper = zip
-        if zip && zipLog == null then                                  // TEST: zipper diagnostic, remove after one run
-            zipLog = new EasyWriter ("simulation/i210wga/micro", "zipper_checks.csv")
-            zipLog.println ("kind,t,seg,carT0,pass,gapAhead,gapBehind,needed,vCar,vLdr,vFol,yielder,qSize")
-            zipLog.flush ()
-        end if
+        require (! zip || motion == IDMDynamics, s"Route $name: the zipper needs IDM (Vehicle.yieldTo is read by IDMDynamics only)")
+//        if zip && zipLog == null then                                 // TEST: zipper diagnostic, remove after one run
+//            zipLog = new EasyWriter ("simulation/i210wga/micro", "zipper_checks.csv")
+//            zipLog.println ("kind,t,seg,carT0,pass,gapAhead,gapBehind,needed,vCar,vLdr,vFol,yielder,qSize")
+//            zipLog.flush ()
+//        end if
         laneEndQueue.clear ()
         entryQueue.clear ()
-        zipVmax.clear ()
         zipFor.clear ()
         zipYielder.clear ()
         zipLast.clear ()
@@ -471,7 +471,7 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
      *  @param seg  the segment index it is about to drive
      */
     def driveSegmentMerge (car: Vehicle, seg: Int): Unit =
-        if ! zipVmax.contains (car) then restoreSpeed (car)             // cooperation lasts one segment; a zipper yield lasts to release
+        restoreSpeed (car)                                               // cooperation lasts one segment
         val lane = car.laneID
         if lane == auxLane && isLaneEnd (seg) then
             if zipper then zipperMerge (car, seg) else waitToMerge (car, seg)
@@ -548,12 +548,12 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
         val q      = entryQueue(seg)
         val dir    = pathway(auxLane).director                          // Route itself is not a model part
         var waited = false
-        logEntry (car, seg, q)                                           // TEST
+//        logEntry (car, seg, q)                                           // TEST
         while ! mergeLaneRoom (seg) do
             waited = true
             q.director = dir
             q.waitIn ()                                                  // woken by `wakeEntry`
-            logEntry (car, seg, q)                                       // TEST
+//            logEntry (car, seg, q)                                       // TEST
         end while
         if ! waited then q.noWait ()                                     // waiting-time statistic over every ramp car
     end awaitMergeLaneRoom
@@ -642,6 +642,17 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
         val ldr       = toPath.leaderAt (pos)                      // its new leader
         val fol       = if ldr != null then ldr.follower           // its new follower, or
                         else toPath.getFirst                       //   nobody ahead -> the front car is behind pos
+        gapOK (car, ldr, fol)
+    end forcedGapOK
+
+    /** The test of `forcedGapOK` for given neighbours: `ldr` ahead of the car and `fol`
+     *  behind it in the lane it enters (either may be null).  Derived, stores nothing.
+     *  @param car  the vehicle forcing its way in
+     *  @param ldr  its new leader
+     *  @param fol  its new follower
+     */
+    private def gapOK (car: Vehicle, ldr: Vehicle, fol: Vehicle): Boolean =
+        val pos       = car.corridorPos                            // same frame in every lane
         val gapAhead  = if ldr != null then ldr.corridorPos - pos - Vehicle.len
                         else Double.PositiveInfinity
         val gapBehind = if fol != null then pos - fol.corridorPos - Vehicle.len
@@ -649,7 +660,7 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
         val closing   = if fol != null then max (0.0, fol.velocity - car.velocity) else 0.0
         val needed    = Vehicle.s + closing * closing / (2.0 * (abs (Vehicle.bmax) + Vehicle.amax))
         gapAhead >= Vehicle.s && gapBehind >= needed
-    end forcedGapOK
+    end gapOK
 
     /** Wake the first car waiting at the lane end that starts segment `endSeg`. */
     private def wakeLaneEnd (endSeg: Int): Unit =
@@ -664,9 +675,8 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     //  ZIPPER MERGE (option of `driveSegmentMerge`, on with `setMergeLayout (zip = true)`)
     //  At the end of a merge lane the merge is mandatory and cooperative: the
-    //  outer-lane car just behind the waiting car is asked to yield, i.e. its desired
-    //  speed drops to `zipYieldFrac` of the insertion speed, so IDM's own free-road
-    //  term slows it and a gap opens; the waiting car enters when `forcedGapOK` passes.
+    //  outer-lane car just behind the waiting car is asked to yield; the waiting car
+    //  enters when `forcedGapOK` passes.
     //  Turns alternate: the car that yielded last is not asked by the next merging car,
     //  so the two streams take turns (1:1) when the outer lane is full.
     //  Events only (no polling): the waiting car is woken by an outer-lane car crossing
@@ -675,8 +685,6 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
     private var zipper       = false                                // zipper at lane ends (setMergeLayout)
-    private val zipYieldFrac = 0.5                                  // ASSUMPTION: yield speed = 0.5 x insertion speed (to calibrate)
-    private val zipVmax      = Map [Vehicle, Double] ()             // yielding car -> its own desired speed
     private val zipFor       = Map [Vehicle, Int] ()                // yielding car -> the lane end it yields at
     private val zipYielder   = Map [Int, Vehicle] ()                // lane end -> the car yielding there now
     private val zipLast      = Map [Int, Vehicle] ()                // lane end -> the car that yielded last (turn-taking)
@@ -694,14 +702,14 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
         val dir    = pathway(auxLane).director                          // Route itself is not a model part
         var waited = false
         car.velocity = insertionSpeed (car, seg)                        // enter at the outer lane's speed
-        logLaneEnd (car, seg, q)                                         // TEST
+//        logLaneEnd (car, seg, q)                                         // TEST
         while ! forcedGapOK (car, target) do
             askYield (car, seg)
             waited = true
             q.director = dir
             q.waitIn ()                                                  // woken by `wakeLaneEnd`
             car.velocity = insertionSpeed (car, seg)
-            logLaneEnd (car, seg, q)                                     // TEST
+//            logLaneEnd (car, seg, q)                                     // TEST
         end while
         if ! waited then q.noWait ()                                     // waiting-time statistic over every arrival
         changeLane (auxLane, target, car, seg)
@@ -728,25 +736,40 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
         val inReach = fol != null && pos - fol.corridorPos <= coopReach
         val hadTurn = zipLast.get (endSeg).exists (_ eq fol)            // it yielded last: the turn passes on
         val busy    = fol != null && zipFor.contains (fol)              // yielding at another lane end
-        if ! same && inReach && ! hadTurn && ! busy then
-            val own = coopVmax.remove (fol).getOrElse (fol.vmax)        // its own desired speed, not a cooperation speed
-            zipVmax(fol)       = own
-            fol.vmax           = min (own, max (zipYieldFrac * car.velocity, vFloor))
+        val stopDist = if fol != null then fol.velocity * fol.velocity / (2.0 * abs (Vehicle.bmax)) else 0.0   // hard limit: bmax = -2 in this run
+        val canStop  = fol != null && pos - fol.corridorPos - Vehicle.len - Vehicle.s >= stopDist
+        if ! same && inReach && canStop && ! hadTurn && ! busy then
+            fol.yieldTo        = car
             zipFor(fol)        = endSeg
             zipYielder(endSeg) = fol
         end if
+        for y <- zipYielder.get (endSeg) do armWake (y, car, endSeg)    // new or same yielder: (re)arm
     end askYield
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    /** Release the car yielding at lane end `endSeg` (if any): back to its own desired
-     *  speed; it becomes the last yielder there.
+    /** Arm a one-shot check on yielder `y`, run by IDM on each of its ticks: when the
+     *  waiting car could enter now, disarm and wake it.
+     *  @param y       the yielder (right behind the waiting car; its leader is the car's new leader)
+     *  @param car     the vehicle waiting at the lane end
+     *  @param endSeg  the first segment past the lane end
+     */
+    private def armWake (y: Vehicle, car: Vehicle, endSeg: Int): Unit =
+        y.yieldWake = () =>
+            if gapOK (car, y.leader, y) then
+                y.yieldWake = null
+                wakeLaneEnd (endSeg)
+    end armWake
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Release the car yielding at lane end `endSeg` (if any); it becomes the last
+     *  yielder there.
      *  @param endSeg  the first segment past the lane end
      */
     private def releaseYielder (endSeg: Int): Unit =
         for y <- zipYielder.remove (endSeg) do
             zipFor.remove (y)
-            coopVmax.remove (y)                                         // drop any cooperation speed taken while yielding
-            for own <- zipVmax.remove (y) do y.vmax = own
+            y.yieldTo       = null
+            y.yieldWake     = null
             zipLast(endSeg) = y
         end for
     end releaseYielder
@@ -771,55 +794,55 @@ class Route (name: String, numLanes: Int, junc: Array[Junction], from: Component
     // A car is keyed by its arrival time (carT0); an empty field means no such car.
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
-    private var zipLog: EasyWriter = null                           // TEST
-
-    /** TEST: a number for the CSV, or an empty field when it is infinite or NaN. */
-    private def csvNum (x: Double): String =
-        if x.isFinite then f"$x%.2f" else ""
-
-    /** TEST: log one lane-end check, with the same gap terms `forcedGapOK` compares.
-     *  `yielder` = 1 when a yielder is assigned at the time of the check.
-     */
-    private def logLaneEnd (car: Vehicle, seg: Int, q: WaitQueue): Unit =
-        if zipLog != null then
-            val toPath    = pathway(auxLane - 1)
-            val pos       = car.corridorPos
-            val ldr       = toPath.leaderAt (pos)
-            val fol       = if ldr != null then ldr.follower else toPath.getFirst
-            val gapAhead  = if ldr != null then ldr.corridorPos - pos - Vehicle.len else Double.PositiveInfinity
-            val gapBehind = if fol != null then pos - fol.corridorPos - Vehicle.len else Double.PositiveInfinity
-            val closing   = if fol != null then max (0.0, fol.velocity - car.velocity) else 0.0
-            val needed    = Vehicle.s + closing * closing / (2.0 * (abs (Vehicle.bmax) + Vehicle.amax))
-            val pass      = if gapAhead >= Vehicle.s && gapBehind >= needed then 1 else 0
-            val vLdr      = if ldr != null then ldr.velocity else Double.NaN
-            val vFol      = if fol != null then fol.velocity else Double.NaN
-            val yielder   = if zipYielder.contains (seg) then 1 else 0
-            val clock     = pathway(auxLane).director.clock
-            zipLog.println (s"laneEnd,${csvNum (clock)},$seg,${csvNum (car.arrivalT)},$pass," +
-                            s"${csvNum (gapAhead)},${csvNum (gapBehind)},${csvNum (needed)}," +
-                            s"${csvNum (car.velocity)},${csvNum (vLdr)},${csvNum (vFol)},$yielder,${q.size}")
-            zipLog.flush ()
-        end if
-    end logLaneEnd
-
-    /** TEST: log one merge-lane entry check (`mergeLaneRoom`): gapAhead is the room
-     *  from the entry to the nearest merge-lane car at or ahead of it.
-     */
-    private def logEntry (car: Vehicle, seg: Int, q: WaitQueue): Unit =
-        if zipLog != null then
-            val aux      = pathway(auxLane)
-            val entry    = aux.cumLen(seg)
-            val ahead    = aux.leaderAt (entry - 1e-6)
-            val gapAhead = if ahead != null then ahead.corridorPos - entry - Vehicle.len else Double.PositiveInfinity
-            val pass     = if mergeLaneRoom (seg) then 1 else 0
-            val vLdr     = if ahead != null then ahead.velocity else Double.NaN
-            val clock    = aux.director.clock
-            zipLog.println (s"entry,${csvNum (clock)},$seg,${csvNum (car.arrivalT)},$pass," +
-                            s"${csvNum (gapAhead)},,${csvNum (Vehicle.s)}," +
-                            s"${csvNum (car.velocity)},${csvNum (vLdr)},,,${q.size}")
-            zipLog.flush ()
-        end if
-    end logEntry
+//    private var zipLog: EasyWriter = null                           // TEST
+//
+//    /** TEST: a number for the CSV, or an empty field when it is infinite or NaN. */
+//    private def csvNum (x: Double): String =
+//        if x.isFinite then f"$x%.2f" else ""
+//
+//    /** TEST: log one lane-end check, with the same gap terms `forcedGapOK` compares.
+//     *  `yielder` = 1 when a yielder is assigned at the time of the check.
+//     */
+//    private def logLaneEnd (car: Vehicle, seg: Int, q: WaitQueue): Unit =
+//        if zipLog != null then
+//            val toPath    = pathway(auxLane - 1)
+//            val pos       = car.corridorPos
+//            val ldr       = toPath.leaderAt (pos)
+//            val fol       = if ldr != null then ldr.follower else toPath.getFirst
+//            val gapAhead  = if ldr != null then ldr.corridorPos - pos - Vehicle.len else Double.PositiveInfinity
+//            val gapBehind = if fol != null then pos - fol.corridorPos - Vehicle.len else Double.PositiveInfinity
+//            val closing   = if fol != null then max (0.0, fol.velocity - car.velocity) else 0.0
+//            val needed    = Vehicle.s + closing * closing / (2.0 * (abs (Vehicle.bmax) + Vehicle.amax))
+//            val pass      = if gapAhead >= Vehicle.s && gapBehind >= needed then 1 else 0
+//            val vLdr      = if ldr != null then ldr.velocity else Double.NaN
+//            val vFol      = if fol != null then fol.velocity else Double.NaN
+//            val yielder   = if zipYielder.contains (seg) then 1 else 0
+//            val clock     = pathway(auxLane).director.clock
+//            zipLog.println (s"laneEnd,${csvNum (clock)},$seg,${csvNum (car.arrivalT)},$pass," +
+//                            s"${csvNum (gapAhead)},${csvNum (gapBehind)},${csvNum (needed)}," +
+//                            s"${csvNum (car.velocity)},${csvNum (vLdr)},${csvNum (vFol)},$yielder,${q.size}")
+//            zipLog.flush ()
+//        end if
+//    end logLaneEnd
+//
+//    /** TEST: log one merge-lane entry check (`mergeLaneRoom`): gapAhead is the room
+//     *  from the entry to the nearest merge-lane car at or ahead of it.
+//     */
+//    private def logEntry (car: Vehicle, seg: Int, q: WaitQueue): Unit =
+//        if zipLog != null then
+//            val aux      = pathway(auxLane)
+//            val entry    = aux.cumLen(seg)
+//            val ahead    = aux.leaderAt (entry - 1e-6)
+//            val gapAhead = if ahead != null then ahead.corridorPos - entry - Vehicle.len else Double.PositiveInfinity
+//            val pass     = if mergeLaneRoom (seg) then 1 else 0
+//            val vLdr     = if ahead != null then ahead.velocity else Double.NaN
+//            val clock    = aux.director.clock
+//            zipLog.println (s"entry,${csvNum (clock)},$seg,${csvNum (car.arrivalT)},$pass," +
+//                            s"${csvNum (gapAhead)},,${csvNum (Vehicle.s)}," +
+//                            s"${csvNum (car.velocity)},${csvNum (vLdr)},,,${q.size}")
+//            zipLog.flush ()
+//        end if
+//    end logEntry
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 

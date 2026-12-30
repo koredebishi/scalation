@@ -36,7 +36,7 @@ object I210WGARuns:
     val pemsDir   = "I210W_Glendora_Azusa/Mainline_VDS_I210W_Glendora_Azusa_15min/2024-12-03/"
 
     val runDir    = "../log/simulation/i210wga/"                // runs land in {micro, mixed, meso}
-    val micro_run = ""                                          // evalI210WGA
+    val micro_run = "micro/run_1798618946044_4ea98492-c0c1-4bca-b154-696985b5f925"   // evalI210WGA
     val meso_run  = ""                                          // evalI210WGAFullMeso
     val mixed_run = ""                                          // (no mixed model yet)
 
@@ -87,7 +87,7 @@ import I210WGARuns.*
  */
 @main def i210wgaFlowBySensor (): Unit =
 
-    val sensor = 10                                             // which detector to plot: 1 .. 10
+    val sensor = 7                                             // which detector to plot: 1 .. 10
 
     val pemsFlow = pemsLanes (sensor)._1
     val simFlow  = runs.map ((_, run) => simLanes (run, sensor)._1)

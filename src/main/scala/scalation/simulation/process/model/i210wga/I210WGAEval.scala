@@ -4,10 +4,10 @@
  *  @date    Mon Dec 28 2026
  *  @see     LICENSE (MIT style license file).
  *
- *  @note    Evaluation run for the I-210 W Glendora-Azusa micro model.  Cloned from
- *           `I210WEval` (Pasadena): same steps and exports, plus the sensor10
- *           lane report (5 lanes), which the 4-lane `SimulationReport` cannot hold.
- *           The mixed and full-meso evaluations follow once those models exist.
+ *  @note    Evaluation runs for the I-210 W Glendora-Azusa micro, mixed and full-meso
+ *           models.  Cloned from `I210WEval` (Pasadena): same steps and exports, plus
+ *           the sensor10 lane report (5 lanes), which the 4-lane `SimulationReport`
+ *           cannot hold.
  */
 
 package scalation
@@ -22,12 +22,16 @@ import scalation.simulation.process.config.{DynamicsConfig, PeMSDataLoader}
 import scalation.simulation.process.model.calroute101.{CalRouteReadings, SimulationReport}
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-/** Evaluation runs, written to log/simulation/i210wga/{micro, meso} (the folders must exist).
+/** Evaluation runs, written to log/simulation/i210wga/{micro, mixed, meso} (the folders must exist).
  *  > runMain scalation.simulation.process.model.i210wga.evalI210WGA
+ *  > runMain scalation.simulation.process.model.i210wga.evalI210WGAWithMeso
  *  > runMain scalation.simulation.process.model.i210wga.evalI210WGAFullMeso
  */
 @main def evalI210WGA (): Unit =
     evalI210WGARun ("I210WGA", "i210wga/micro", () => new I210WGA (animating = false))
+
+@main def evalI210WGAWithMeso (): Unit =
+    evalI210WGARun ("I210WGA_withMeso", "i210wga/mixed", () => new I210WGA_withMeso (animating = false))
 
 @main def evalI210WGAFullMeso (): Unit =
     evalI210WGARun ("I210WGA_fullMeso", "i210wga/meso", () => new I210WGA_fullMeso (animating = false))
