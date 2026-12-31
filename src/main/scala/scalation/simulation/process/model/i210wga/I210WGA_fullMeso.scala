@@ -42,7 +42,7 @@ end runI210WGA_fullMeso
  *  on every segment.  Only the meso links are registered; nothing drives the micro
  *  pathways.  As `I210W_fullMeso`, with the `I210WGA` differences:
  *    - an Azusa NB car joins the added lane L5 and stays in it (no merge rule there)
- *    - sensor10 counts 5 lanes; the PeMS report covers sensor1-9 (I210WGAEval adds sensor10)
+ *    - sensor10 counts 5 lanes; the PeMS report covers sensor1-10, each with its own lanes
  *  A merge-lane car moves into L4 by `Route.mergeLaneMove` (meso: at the lane end it
  *  moves and the link admission waits); the zipper is a micro rule and is off here.
  *  @param name       the name of the model
@@ -283,11 +283,11 @@ class I210WGA_fullMeso (name: String = "I210WGA_fullMeso", reps: Int = 1,
     def getDemandConfig: PeMSDemand       = demand
     def getDynamicsConfig: DynamicsConfig = dynamics
 
-    /** Report: the PeMS validation report on sensor1-9 (4 lanes).  sensor10 (5 lanes)
-     *  is reported per lane by `exportI210WGASensor10` (I210WGAEval).
+    /** Report: the PeMS validation report on sensor1-10, each with its own lane count
+     *  (sensor10 has 5 lanes, the others 4).
      */
     override def fini (rep: Int): Unit =
-        val report = SimulationReport.fromJunctions (junc, pemsToJunc.init, demand)    // sensor1-9
+        val report = SimulationReport.fromJunctions (junc, pemsToJunc, demand)         // sensor1-10
         report.report ()
         println (s"exits: sinkMain = ${sinks.head.durationStat.num}, " +
                  (1 to offJuncs.length).map (r => s"sinkOff$r = ${sinks(r).durationStat.num}").mkString (", "))

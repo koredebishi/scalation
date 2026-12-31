@@ -321,11 +321,11 @@ class I210WGA (name: String = "I210WGA", reps: Int = 1,
     def getDynamicsConfig: DynamicsConfig = dynamics
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    /** Report: the PeMS validation report on sensor1-9 (4 lanes).  sensor10 (5 lanes)
-     *  is reported per lane by `exportI210WGASensor10` (I210WGAEval).
+    /** Report: the PeMS validation report on sensor1-10, each with its own lane count
+     *  (sensor10 has 5 lanes, the others 4).
      */
     override def fini (rep: Int): Unit =
-        val report = SimulationReport.fromJunctions (junc, pemsToJunc.init, demand)    // sensor1-9
+        val report = SimulationReport.fromJunctions (junc, pemsToJunc, demand)         // sensor1-10
         report.report ()
         println (s"exits: sinkMain = ${sinks.head.durationStat.num}, " +
                  (1 to offJuncs.length).map (r => s"sinkOff$r = ${sinks(r).durationStat.num}").mkString (", "))

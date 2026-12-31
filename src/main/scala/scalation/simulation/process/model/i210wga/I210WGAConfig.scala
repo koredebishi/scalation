@@ -264,7 +264,6 @@ object I210WGAConfig:
 
     /** Columns: time, total, avg, then flow/speed pairs per lane (col 3 = L1 flow). */
     val layout: ColumnLayout = ColumnLayout (VectorI (3, 5, 7, 9), VectorI (4, 6, 8, 10), 0.44704)   // 4 lanes, mph -> m/s
-    val layoutS10: ColumnLayout = PeMSDataLoader.I210_MainlineLayout                               // 5 lanes (S10 only)
 
     val DAYS = Array ("2024-12-03")
     val DEFAULT_DAY = "2024-12-03"

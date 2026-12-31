@@ -45,8 +45,8 @@ class SPSA (f: FunctionV2S, max_iter: Int = 100, checkCon: Boolean = false,
     private var alpha = 0.602
     private var gamma = 0.101
     private var A     = 0.1 * max_iter    // stability constant (~10% of max_iter per Spall (1998))
-    private var a     = 0.16       // these numbers are from Spall (1998) DOI: 10.1109/7.705889
-    private var c     = 1.0
+    private var a     = 0.16       // default only: Spall (1998) DOI: 10.1109/7.705889 sets a from the desired
+    private var c     = 1.0        // first step and c from the noise sd per problem; set both with `reset`
 
     private var f_best = Double.MaxValue
 

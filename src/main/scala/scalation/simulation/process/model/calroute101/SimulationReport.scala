@@ -16,7 +16,7 @@ package calroute101
 import scalation.{cfor, debugf}
 import scalation.mathstat.*
 import scalation.modeling.{Fit, FitM}
-import scalation.simulation.process.config.PeMSDemand
+import scalation.simulation.process.config.{ColumnLayout, PeMSDemand}
 import scalation.simulation.process.config.PeMSDataHelper
 
 import scala.collection.mutable.ArrayBuffer
@@ -74,26 +74,49 @@ case class ValidationResult (sensors: Array [SensorValidation],
  *  @param simFlow      simulated flow matrices per sensor (Array of MatrixD)
  *  @param simSpeed     simulated speed matrices per sensor (Array of MatrixD)
  *  @param demand       the PeMS demand configuration
+ *  Each sensor has its own lane count: the number of columns of its simulated flow
+ *  matrix.  Its PeMS file is read from lane 1 of `demand.layout`, one flow/speed
+ *  pair per lane (see `layoutOf`).
  *  @param nSensors     number of sensors
- *  @param nLanes       number of lanes
  *  @param nRows        number of time intervals
  */
 class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
                         simDensity: Array [MatrixD],
-                        demand: PeMSDemand, nSensors: Int = 5,
-                        nLanes: Int = 4, nRows: Int = 48):
+                        demand: PeMSDemand, nSensors: Int = 5, nRows: Int = 48):
 
     private val debug = debugf ("SimulationReport", false)
     private val nParams = 5                                          // number of fitted parameters
 
+    /** Number of lanes of sensor s (its recorder's columns). */
+    private def nLanes (s: Int): Int = simFlow(s).dim2
+
     require (nSensors > 0 && simFlow.length == nSensors && simSpeed.length == nSensors &&
              simDensity.length == nSensors, "report requires one set of matrices per sensor")
     cfor (0, nSensors) { s =>
-        require (simFlow(s).dim == nRows && simFlow(s).dim2 == nLanes &&
-                 simSpeed(s).dim == nRows && simSpeed(s).dim2 == nLanes &&
-                 simDensity(s).dim == nRows && simDensity(s).dim2 == nLanes,
-                 "report matrices must share the configured row and lane dimensions")
+        require (simFlow(s).dim == nRows &&
+                 simSpeed(s).dim == nRows && simSpeed(s).dim2 == nLanes (s) &&
+                 simDensity(s).dim == nRows && simDensity(s).dim2 == nLanes (s),
+                 s"sensor ${s + 1}: report matrices must share the row count and the sensor's lane count")
     }
+
+    // The PeMS mainline files hold one (flow, speed) column pair per lane.  The layout's
+    // own lanes must follow that rule, or reading past them would pick wrong columns.
+    private val flow1  = demand.layout.flowCols(0)                   // lane 1 flow column
+    private val speed1 = demand.layout.speedCols(0)                  // lane 1 speed column
+    cfor (0, demand.layout.flowCols.dim) { l =>
+        require (demand.layout.flowCols(l) == flow1 + 2 * l && demand.layout.speedCols(l) == speed1 + 2 * l,
+                 s"demand.layout lane ${l + 1} is not one flow/speed pair after lane ${l}")
+    }
+
+    /** The PeMS column layout of sensor s: lane 1 of `demand.layout`, then one flow/speed
+     *  pair per lane, for the sensor's nLanes (s) lanes (more or fewer than the layout lists).
+     */
+    private def layoutOf (s: Int): ColumnLayout =
+        val lanes = 0 until nLanes (s)
+        val flows  = VectorI (lanes.map (l => flow1 + 2 * l))
+        val speeds = VectorI (lanes.map (l => speed1 + 2 * l))
+        ColumnLayout (flows, speeds, demand.layout.speedFactor)
+    end layoutOf
 
     // Fit object for matrix-level diagnostics
     private object TestFit extends Fit (dfr = nParams, df = nRows - nParams)
@@ -141,13 +164,13 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
      *  @param obs  observed data matrix (PeMS)
      */
     private def microValidation (sim: MatrixD, obs: MatrixD): Array [MacroMetrics] =
-        Array.tabulate (nLanes) (lane => seriesMetrics (obs.col(lane), sim.col(lane)))
+        Array.tabulate (sim.dim2) (lane => seriesMetrics (obs.col(lane), sim.col(lane)))
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     /** Compute validation results against PeMS data.
      */
     def validate (): ValidationResult =
-        debug ("validate", s"Starting validation: $nSensors sensors, $nLanes lanes, $nRows rows")
+        debug ("validate", s"Starting validation: $nSensors sensors, $nRows rows")
         val sensorResults = new Array [SensorValidation] (nSensors)
         var totalFlowNRMSE = 0.0
         var totalSpeedNRMSE = 0.0
@@ -155,7 +178,7 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         cfor (0, nSensors) { s =>
             debug ("validate", s"  Processing sensor $s...")
             // Load PeMS data for this sensor using PeMSDataHelper (corridor-agnostic)
-            val (pemsFlow, pemsSpeed) = PeMSDataHelper.loadMainlineSensor (demand, s, demand.window, demand.layout)
+            val (pemsFlow, pemsSpeed) = PeMSDataHelper.loadMainlineSensor (demand, s, demand.window, layoutOf (s))
             require (pemsFlow.dim == simFlow(s).dim && pemsFlow.dim2 == simFlow(s).dim2 &&
                      pemsSpeed.dim == simSpeed(s).dim && pemsSpeed.dim2 == simSpeed(s).dim2,
                      "observed and simulated sensor matrices must have matching dimensions")
@@ -195,7 +218,7 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         var totalLaneMetric = 0.0
         var count = 0
         for sv <- vr.sensors do
-            for lane <- 0 until nLanes do
+            for lane <- sv.flowMicro.indices do
                 val flowNRMSE = sv.flowMicro(lane).nrmse
                 val speedNRMSE = sv.speedMicro(lane).nrmse
                 totalLaneMetric += 0.2 * flowNRMSE + 0.8 * speedNRMSE
@@ -250,7 +273,7 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         println ("-" * 318)
 
         for sv <- vr.sensors do
-            cfor (0, nLanes) { l =>
+            cfor (0, sv.flowMicro.length) { l =>
                 val fm = sv.flowMicro(l)
                 val sm = sv.speedMicro(l)
                 val label = if l == 0 then s"${sv.sensorIdx + 1}" else ""
@@ -313,9 +336,10 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         val csvWriter = new EasyWriter ("simulation", filename)
 
         // Build header: S1L1_Flow,...,S5L4_Flow,S1L1_Speed,...,S5L4_Speed,S1L1_Density,...,S5L4_Density
-        val header = (for s <- 1 to nSensors; l <- 1 to nLanes yield s"S${s}L${l}_Flow").mkString(",") + "," +
-                     (for s <- 1 to nSensors; l <- 1 to nLanes yield s"S${s}L${l}_Speed").mkString(",") + "," +
-                     (for s <- 1 to nSensors; l <- 1 to nLanes yield s"S${s}L${l}_Density").mkString(",")
+        // Each sensor has its own lane count (e.g. S3 with 4 lanes: S3L1..S3L4)
+        val header = (for s <- 0 until nSensors; l <- 1 to nLanes (s) yield s"S${s + 1}L${l}_Flow").mkString(",") + "," +
+                     (for s <- 0 until nSensors; l <- 1 to nLanes (s) yield s"S${s + 1}L${l}_Speed").mkString(",") + "," +
+                     (for s <- 0 until nSensors; l <- 1 to nLanes (s) yield s"S${s + 1}L${l}_Density").mkString(",")
         csvWriter.println (header)
 
         val numRows = simFlow(0).dim
@@ -323,15 +347,15 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         cfor (0, numRows) { row =>
             val flowValues = for s <- 0 until nSensors yield
                 val flowRow = simFlow(s)(row)
-                (for lane <- 0 until nLanes yield flowRow(lane).toInt).mkString(",")
+                (for lane <- 0 until nLanes (s) yield flowRow(lane).toInt).mkString(",")
 
             val speedValues = for s <- 0 until nSensors yield
                 val speedRow = simSpeed(s)(row)
-                (for lane <- 0 until nLanes yield f"${speedRow(lane)}%.2f").mkString(",")
+                (for lane <- 0 until nLanes (s) yield f"${speedRow(lane)}%.2f").mkString(",")
 
             val densityValues = for s <- 0 until nSensors yield
                 val densityRow = simDensity(s)(row)
-                (for lane <- 0 until nLanes yield f"${densityRow(lane)}%.6f").mkString(",")
+                (for lane <- 0 until nLanes (s) yield f"${densityRow(lane)}%.6f").mkString(",")
 
             val rowData = flowValues.mkString(",") + "," + speedValues.mkString(",") + "," + densityValues.mkString(",")
             csvWriter.println (rowData)
@@ -373,7 +397,7 @@ class SimulationReport (simFlow: Array [MatrixD], simSpeed: Array [MatrixD],
         writer.println ("-" * 318)
 
         for sv <- vr.sensors do
-            cfor (0, nLanes) { l =>
+            cfor (0, sv.flowMicro.length) { l =>
                 val fm = sv.flowMicro(l)
                 val sm = sv.speedMicro(l)
                 val label = if l == 0 then s"${sv.sensorIdx + 1}" else ""
@@ -681,8 +705,7 @@ object SimulationReport:
         }
 
         debug ("fromJunctions", "Report created successfully")
-        new SimulationReport (simFlow, simSpeed, simDensity, demand, nSensors,
-                              simFlow(0).dim2, simFlow(0).dim)
+        new SimulationReport (simFlow, simSpeed, simDensity, demand, nSensors, simFlow(0).dim)
     end fromJunctions
 
 end SimulationReport

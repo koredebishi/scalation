@@ -166,6 +166,8 @@ object PeMSDataHelper:
             case d if d.startsWith ("I210W_Glendora_Azusa/Mainline_VDS_I210W_Glendora_Azusa") =>   // one folder per day
                 List ("1-717694ML.csv", "2-772954ML.csv", "3-772933ML.csv", "4-717688ML.csv", "5-717686ML.csv",
                       "6-772918ML.csv", "7-717685ML.csv", "8-772902ML.csv", "9-717682ML.csv", "10-717678ML.csv")
+            case d if d.startsWith ("US101N_Redwood/Mainline_VDS_US101N_Redwood") =>              // one folder per day
+                List ("1-404531ML.csv", "2-404532ML.csv", "3-401834ML.csv", "4-401833ML.csv", "5-401929ML.csv")
             case _ =>
                 // Fallback: try to derive from anchor file
                 List(demand.mainline.anchorFile)

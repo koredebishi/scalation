@@ -45,7 +45,7 @@ end runI210WGA_withMeso
  *    - an Azusa NB car joins the added lane L5 and only car-follows to the sink:
  *      it is never held for merge-lane room and never merges
  *    - the zipper runs at each merge-lane end (all lane ends are micro)
- *    - sensor10 counts 5 lanes; the PeMS report covers sensor1-9 (I210WGAEval adds sensor10)
+ *    - sensor10 counts 5 lanes; the PeMS report covers sensor1-10, each with its own lanes
  *
  *  Base segments (`I210WGAConfig.baseSegOf`): 0 warm_up-S1, 1 S1-S2, 2 S2-S3, 3 S3-S4,
  *  4 S4-Grand off, 5 Grand off-Grand NB on, 6 Grand NB on-S5, 7 S5-Grand SB on,
@@ -343,11 +343,11 @@ class I210WGA_withMeso (name: String = "I210WGA_withMeso", reps: Int = 1,
     def getDemandConfig: PeMSDemand       = demand
     def getDynamicsConfig: DynamicsConfig = dynamics
 
-    /** Report: the PeMS validation report on sensor1-9 (4 lanes).  sensor10 (5 lanes)
-     *  is reported per lane by `exportI210WGASensor10` (I210WGAEval).
+    /** Report: the PeMS validation report on sensor1-10, each with its own lane count
+     *  (sensor10 has 5 lanes, the others 4).
      */
     override def fini (rep: Int): Unit =
-        val report = SimulationReport.fromJunctions (junc, pemsToJunc.init, demand)    // sensor1-9
+        val report = SimulationReport.fromJunctions (junc, pemsToJunc, demand)         // sensor1-10
         report.report ()
         println (s"exits: sinkMain = ${sinks.head.durationStat.num}, " +
                  (1 to offJuncs.length).map (r => s"sinkOff$r = ${sinks(r).durationStat.num}").mkString (", "))

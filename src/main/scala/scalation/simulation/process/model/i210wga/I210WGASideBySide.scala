@@ -5,10 +5,10 @@
  *  @see     LICENSE (MIT style license file).
  *
  *  @note    I-210 W Glendora-Azusa side-by-side plots: PeMS vs Micro vs Meso vs Mixed.
- *           Cloned from i210w/I210WSideBySide for 10 stations: sensor1-9 have 4 lanes
- *           (from the run's validation_data.csv), sensor10 has 5 (from the run's
- *           sensor10_data.csv, I210WGAEval).  Paste each run's prefix after its eval;
- *           a model with no run yet (prefix "") is left out of the plots.
+ *           Cloned from i210w/I210WSideBySide for 10 stations: sensor1-9 have 4 lanes,
+ *           sensor10 has 5, all read from the run's validation_data.csv by column name.
+ *           Paste each run's prefix after its eval; a model with no run yet (prefix "")
+ *           is left out of the plots.
  */
 
 package scalation
@@ -26,9 +26,7 @@ import scalation.mathstat.*
  */
 object I210WGARuns:
 
-    val nLanes   = 4                                            // lanes of sensor1-9
-    val nSensors = 9                                            // sensors in validation_data.csv
-    val s10      = 10                                           // the 5-lane sensor (own file)
+    val nSensors = 10                                           // sensors in validation_data.csv
     val binMin   = 15.0                                         // minutes per PeMS row
 
     // Paths are relative to DATA_DIR (data/)
@@ -44,37 +42,43 @@ object I210WGARuns:
     val runs: IndexedSeq [(String, String)] =
         IndexedSeq (("Micro", micro_run), ("Meso", meso_run), ("Mixed", mixed_run)).filter (_._2.nonEmpty)
 
-    // PeMS columns: time, total, avg speed, then (flow, speed) per lane
-    val pemsFlow4  = VectorI (3, 5, 7, 9)
-    val pemsSpeed4 = VectorI (4, 6, 8, 10)
-    val pemsFlow5  = VectorI (3, 5, 7, 9, 11)
-    val pemsSpeed5 = VectorI (4, 6, 8, 10, 12)
+    require (runs.nonEmpty, "set at least one run prefix")
 
-    /** Sim CSV lane-flow columns for sensor s (1..9): S1 = 0-3, S2 = 4-7, ... */
-    def simFlowCols (s: Int): Range = (s - 1) * nLanes until s * nLanes
+    /** Header (column names) of the first run's validation_data.csv, read once. */
+    private val firstHeader: Array [String] = MatrixD.loadH (runDir + runs.head._2 + "_validation_data.csv")._2
 
-    /** Sim CSV lane-speed columns for sensor s (1..9): speeds start after all flows (col 36). */
-    def simSpeedCols (s: Int): Range = nSensors * nLanes + (s - 1) * nLanes until nSensors * nLanes + s * nLanes
+    /** Number of lanes at sensor s (1..10), from the first run's header. */
+    def lanesAt (s: Int): Int = firstHeader.count (h => h.startsWith (s"S${s}L") && h.endsWith ("_Flow"))
 
-    /** Number of lanes at sensor s. */
-    def lanesAt (s: Int): Int = if s == s10 then nLanes + 1 else nLanes
+    /** The columns of one run CSV for sensor s (1..10) and `kind` ("Flow" or "Speed"),
+     *  found by header name, lanes 1 .. lanesAt (s).
+     *  @param header  the run CSV's header (from `MatrixD.loadH`)
+     *  @param s       the sensor (1..10)
+     *  @param kind    "Flow" or "Speed"
+     */
+    def simCols (header: Array [String], s: Int, kind: String): Array [Int] =
+        Array.tabulate (lanesAt (s)) { l =>
+            val name = s"S${s}L${l + 1}_$kind"
+            val col  = header.indexOf (name)
+            require (col >= 0, s"no column $name in the run CSV")
+            col }
+    end simCols
 
-    /** PeMS lane flow (veh / 15 min) and speed (m/s) of sensor s (1..10). */
+    /** PeMS lane flow (veh / 15 min) and speed (m/s) of sensor s (1..10).
+     *  PeMS columns: time, total, avg speed, then (flow, speed) per lane.
+     */
     def pemsLanes (s: Int): (MatrixD, MatrixD) =
-        val raw        = MatrixD.load (pemsDir + pemsFiles(s - 1))
-        val (fc, vc)   = if s == s10 then (pemsFlow5, pemsSpeed5) else (pemsFlow4, pemsSpeed4)
+        val raw   = MatrixD.load (pemsDir + pemsFiles(s - 1))
+        val lanes = 0 until lanesAt (s)
+        val fc    = VectorI (lanes.map (l => 3 + 2 * l))
+        val vc    = VectorI (lanes.map (l => 4 + 2 * l))
         (raw(?, fc), raw(?, vc) * 0.44704)                      // mph -> m/s (sim is m/s)
     end pemsLanes
 
     /** Simulated lane flow and speed of sensor s (1..10) in run `run`. */
     def simLanes (run: String, s: Int): (MatrixD, MatrixD) =
-        if s == s10 then
-            val m  = MatrixD.load (runDir + run + "_sensor10_data.csv", skip = 1)   // L1-L5 flow, then L1-L5 speed
-            val nl = lanesAt (s)
-            (m(?, 0 until nl), m(?, nl until 2 * nl))
-        else
-            val m = MatrixD.load (runDir + run + "_validation_data.csv", skip = 1)  // skip the header row
-            (m(?, simFlowCols (s)), m(?, simSpeedCols (s)))
+        val (m, header) = MatrixD.loadH (runDir + run + "_validation_data.csv")
+        (m(?, simCols (header, s, "Flow")), m(?, simCols (header, s, "Speed")))
     end simLanes
 
 end I210WGARuns
@@ -133,7 +137,7 @@ end i210wgaSpeedBySensor
 @main def i210wgaFlowProfile (): Unit =
 
     val lane    = 3                                             // 0..3: which lane (3 = lane 4, the outer lane)
-    val sensors = 1 to s10
+    val sensors = 1 to nSensors
 
     val pemsProf = VectorD (sensors.map (s => pemsLanes (s)._1.mean(lane)))        // column means, then pick the lane
     val simProf  = runs.map ((_, run) => VectorD (sensors.map (s => simLanes (run, s)._1.mean(lane))))
@@ -155,7 +159,7 @@ end i210wgaFlowProfile
 @main def i210wgaSpeedProfile (): Unit =
 
     val lane    = 3                                             // 0..3: which lane (3 = lane 4, the outer lane)
-    val sensors = 1 to s10
+    val sensors = 1 to nSensors
 
     val pemsProf = VectorD (sensors.map (s => pemsLanes (s)._2.mean(lane)))
     val simProf  = runs.map ((_, run) => VectorD (sensors.map (s => simLanes (run, s)._2.mean(lane))))

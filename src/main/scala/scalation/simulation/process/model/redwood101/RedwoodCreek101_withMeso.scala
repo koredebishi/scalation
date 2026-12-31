@@ -1,11 +1,12 @@
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 /** @author  Bishi
  *  @version 2.0
- *  @date    Sun Oct 25 2026
+ *  @date    Sun Oct 25 2026 (rebuilt Wed Dec 30 2026 on the I210WGA_withMeso design)
  *  @see     LICENSE (MIT style license file).
  *
- *  @note    RedwoodCreek101_withMeso: Redwood Creek corridor, mixed micro/meso.
- *           Copied from CalRoute101_3_withMeso and modified (5 lanes, off-ramp).
+ *  @note    RedwoodCreek101_withMeso: Redwood Creek corridor, mixed resolution.  As
+ *           `I210WGA_withMeso`: the segments just before the diverge and just after
+ *           each merge stay micro; the rest run as meso links with the IDM-derived diagram.
  */
 
 package scalation
@@ -14,17 +15,18 @@ package process
 package model
 package redwood101
 
+import scala.math.min
+
+import scalation.dynamics.IdmFlux
 import scalation.mathstat.{MatrixD, VectorD}
 import scalation.random.{Sharp, Uniform}
-import scalation.dynamics.IdmFlux
-import scalation.simulation.process.*
-import scalation.simulation.process.meso.MesoVTransport
-import scalation.simulation.process.config.{CarFollowingModel, DynamicsConfig, PeMSDataHelper, PeMSDemand}
-import scalation.simulation.process.model.calroute101.{CalRouteReadings, TrafficModelBuilder}
 import scalation.{cfor, debugf}
+import scalation.simulation.process.config.{CarFollowingModel, DynamicsConfig, PeMSDataHelper, PeMSDemand}
+import scalation.simulation.process.*
+import scalation.simulation.process.model.calroute101.{CalRouteReadings, SimulationReport, TrafficModelBuilder}
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-/** Run RedwoodCreek101_withMeso simulation.
+/** Run the RedwoodCreek101 mixed model once on the default day, animated.
  *  > runMain scalation.simulation.process.model.redwood101.runRedwoodCreek101_withMeso
  */
 @main def runRedwoodCreek101_withMeso (): Unit =
@@ -34,173 +36,165 @@ import scalation.{cfor, debugf}
     Model.shutdown ()
 end runRedwoodCreek101_withMeso
 
-
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-/** The `RedwoodCreek101_withMeso` class: same corridor, demand and exit fraction
- *  as `RedwoodCreek101`.  Micro where the ramps act -- just upstream of the
- *  diverge (seg 2) and just downstream of each merge (segs 5, 7) -- and meso
- *  elsewhere (segs 0, 1, 3, 4, 6).  All three ramps are micro.
+/** The `RedwoodCreek101_withMeso` class simulates the Redwood Creek corridor with
+ *  micro segments at the ramps and meso links elsewhere.  Same lane rules as
+ *  `RedwoodCreek101`.
+ *
+ *  Base segments (`RedwoodCreekConfig.baseSegOf`): 0 warm_up-S1, 1 S1-S2,
+ *  2 S2-Whipple off (holds the merge zone), 3 Whipple off-S3 (the lane end),
+ *  4 S3-loop on, 5 loop on-S4, 6 S4-diag on, 7 diag on-S5.
+ *  Micro: 2, 3, 5, 7 (before the diverge, the lane end, after each merge).
+ *  Meso:  0, 1, 4, 6.  Every lane of a segment has the same resolution.
  *  @param name       the name of the model
  *  @param reps       the number of replications
  *  @param animating  whether to animate
  *  @param aniRatio   animation speed ratio
+ *  @param day        the PeMS data folder (one of `RedwoodCreekConfig.DAYS`)
  */
 class RedwoodCreek101_withMeso (name: String = "RedwoodCreek101_withMeso", reps: Int = 1,
-                                animating: Boolean = true, aniRatio: Double = 500.0)
+                                animating: Boolean = true, aniRatio: Double = 500.0,
+                                val day: String = RedwoodCreekConfig.DEFAULT_DAY)
       extends Model (name, reps, animating, aniRatio)
          with RowTimeLoader
          with CalRouteReadings:
 
     private val debug = debugf ("RedwoodCreek101_withMeso", false)
 
+    /** Base segments that run as meso links (see the class doc); the rest stay micro. */
+    private val BASE_MESO = Set (0, 1, 4, 6)
+    val MESO_SEGS: Set [Int] = RedwoodCreekConfig.baseSegOf.indices.filter (s => BASE_MESO.contains (RedwoodCreekConfig.baseSegOf(s))).toSet
+    require (RedwoodCreekConfig.mergeSegs.forall (s => ! MESO_SEGS.contains (s)),
+             "the merge zone and its lane end must be micro segments")
+
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    // Configuration
+    // Configuration (as RedwoodCreek101)
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
     private val builder = new TrafficModelBuilder (RedwoodCreekConfig.network,
-                                                   RedwoodCreekConfig.demand (),
+                                                   RedwoodCreekConfig.demand (day),
                                                    DynamicsConfig.idmDefault)
     builder.summary ()
 
-    // Extract from builder
-    private val network  = builder.getNetwork                  // NetworkConfig: topology (segments, lanes, ramps, sensors)
-    private val demand   = builder.getDemand                   // DemandConfig: PeMS arrivals (anchor file, distribution)
-    private val dynamics = builder.getDynamics                 // DynamicsConfig: IDM/Gipps, ODE solver, cfParams
+    private val network  = builder.getNetwork
+    private val demand   = builder.getDemand
+    private val dynamics = builder.getDynamics
 
     private val numLanes    = builder.numLanes                 // 5 lanes
-    private val numSegments = builder.numSegments              // 8 segments
-    private val rampJoinSeg = builder.rampJoinSegments         // [5, 7] - where on-ramps merge
-    private val pemsToJunc  = builder.pemsSensorIndices        // [1, 2, 4, 6, 8] - junctions with PeMS sensors
-    private val offJunc     = network.ramps.find (_.mode == config.RampMode.Off).get.joinSegment   // 3 - offR_merge
+    private val numSegments = builder.numSegments
+    private val rampJoinSeg = builder.rampJoinSegments         // on-ramp merge junctions, On order
+    private val pemsToJunc  = builder.pemsSensorIndices        // junctions with PeMS sensors (5)
+    private val offJunc     = network.ramps.find (_.mode == config.RampMode.Off).get.joinSegment   // Whipple off
+    require (rampJoinSeg.forall (s => ! MESO_SEGS.contains (s)), "on-ramps must join micro segments")
 
-    // Time intervals - 48 for 15-min intervals over 12 hours (6am-6pm)
-    private val nt = 48
+    private val nt = RedwoodCreekConfig.N_BINS
+    override val rowTimeSlice: Double = demand.window.binSeconds   // 900 s; VSource, Recorder and setTime follow it
 
-    // Arrival sources from builder
-    private val mainlineArrivalSources = builder.mainlineArrivalSources   // 5 sources, one per lane
-    private val rampArrivalSources     = builder.rampArrivalSources       // 2 sources, one per on-ramp
+    private val mainlineArrivalSources = builder.mainlineArrivalSources
+    private val rampArrivalSources     = builder.rampArrivalSources
 
-    // Off-ramp exit fraction per 15-min row (derived from PeMS FR and S2 counts)
     private val exitFraction = RedwoodCreekConfig.exitFraction (demand)
 
-    debug ("init", s"numLanes=$numLanes, numSegments=$numSegments, nt=$nt, offJunc=$offJunc")
-    debug ("init", s"rampJoinSeg=${rampJoinSeg.mkString (",")}, pemsToJunc=${pemsToJunc.mkString (",")}")
-
-    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    // Dynamics - from config
-    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    private val auxLane    = RedwoodCreekConfig.AUX_LANE                 // pathway 4: L5
+    private val zoneStart  = RedwoodCreekConfig.zoneStartSeg
 
     private val motion = dynamics.carFollowing match
         case CarFollowingModel.IDM    => IDMDynamics
         case CarFollowingModel.Gipps  => GippsDynamics
         case CarFollowingModel.Krause => KraussDynamics
 
-    // Set Ballistic integrator for the selected model (ANNSIM 2026 concluded this is optimal)
     motion match
         case IDMDynamics    => IDMDynamics.integratorType = IntegratorType.Ballistic
         case GippsDynamics  => GippsDynamics.integratorType = IntegratorType.Ballistic
         case KraussDynamics => KraussDynamics.integratorType = IntegratorType.Ballistic
-        case _              => // do nothing for unknown dynamics
+        case _              =>
 
-    // Push dynamics model name to animation HUD
     if animating && dgAni != null then
-        dgAni.setHudModelName (dynamics.carFollowing.toString)
+        dgAni.setHudModelName (dynamics.carFollowing.toString + " mixed")
+        dgAni.setEdgeLabels (false)                       // many segments x 5 lanes: no segment names
 
-    private val rand = Uniform (0.0, 1.0)
-    private val iArrivalRV      = mainlineArrivalSources(0).getDistribution
+    private val rand        = Uniform (0.0, 1.0)
+    private val iArrivalRV  = mainlineArrivalSources(0).getDistribution
 
     setTime (nt * rowTime)
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    // Animation coordinates and junction setup
+    // Junctions (as RedwoodCreek101)
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
-    private val (w, h) = (3000, 2000)
+    private val (w, h) = RedwoodCreekConfig.CANVAS
     private val aniCoords_Main = RedwoodCreekConfig.getMainlineCoordinates ((w, h))
     private val aniCoords_Ramp = RedwoodCreekConfig.getRampCoordinates ((w, h))
     private val (centerPos, offsets) = RedwoodCreekConfig.getVSourceCenterAndOffsets ((w, h))
 
-    // Junctions
-    debug ("init", s"Creating ${aniCoords_Main.length} junctions")
-    private val junc = Array.ofDim [Junction] (aniCoords_Main.length)
-    private val juncNames = Array ("warm_up", "sensor1", "sensor2", "offR_merge", "sensor3",
-                                   "onR_merge1", "sensor4", "onR_merge2", "sensor5")
-    // Mainline junctions (and the diverge) hold 0 s; ramp merges keep the default 1 s until gap acceptance exists.
-    for i <- junc.indices do
+    private val juncNames = RedwoodCreekConfig.juncNames     // counting sensors, ramps and lane-change junctions
+    require (juncNames.length == aniCoords_Main.length, "junction names and coordinates differ in length")
+
+    // sensor3 records 4 lanes (no L5 there); every other junction 5.
+    private val junc = Array.tabulate (juncNames.length) { i =>
+        val nl = if juncNames(i) == RedwoodCreekConfig.LANE4_SENSOR then numLanes - 1 else numLanes
         if juncNames(i).startsWith ("onR_merge") then
-            junc(i) = new Junction (juncNames(i), xy = aniCoords_Main(i), nt = nt, nl = numLanes)
+            new Junction (juncNames(i), xy = aniCoords_Main(i), nt = nt, nl = nl)
         else
-            junc(i) = new Junction (juncNames(i), Sharp (0.0), aniCoords_Main(i), nt, numLanes)
-        end if
-        debug ("init", s"  junc($i) = ${juncNames(i)} at ${aniCoords_Main(i)}")
+            new Junction (juncNames(i), Sharp (0.0), aniCoords_Main(i), nt, nl)
+    }
 
-    // On-ramp sensors
-    debug ("init", s"Creating ${aniCoords_Ramp.length} ramp sensors")
-    private val ramp_sensors = Array.ofDim [Junction] (aniCoords_Ramp.length)
-    for i <- ramp_sensors.indices do
-        ramp_sensors(i) = new Junction (s"ramp${i + 1}", xy = aniCoords_Ramp(i), nt = nt, nl = numLanes)
-        debug ("init", s"  ramp_sensor($i) = ramp${i + 1} at ${aniCoords_Ramp(i)}")
+    // Drawing only (as RedwoodCreek101): junctions no car jumps are not drawn; no crossing
+    // moves a token to the centre line.
+    private val hiddenPrefix = Seq ("lc_", "zone_", "offR_diverge")
+    for j <- junc do
+        val noJump = hiddenPrefix.exists (p => j.name.startsWith (p))
+        if noJump then j.visible = false
+        j.drawJump = false
+    end for
 
-    // Off-ramp sensor: on the outer lane at offR_merge, where the off-ramp starts
+    private val ramp_sensors = Array.tabulate (aniCoords_Ramp.length) { i =>
+        new Junction (s"ramp${i + 1}", xy = aniCoords_Ramp(i), nt = nt, nl = numLanes) }
     private val offRamp_sensor = new Junction ("offR_sensor", Sharp (0.0), RedwoodCreekConfig.getOffRampStart ((w, h)), nt, numLanes)
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    // Route and sources
+    // Route with meso segments, real lengths, sinks, sources, ramps
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
-    // Segments 0, 1, 3, 4 and 6 are mesoscopic; the Route builds and owns their meso lanes
-    // (same ends, drawn offset and length as its micro lanes).  Segments 2, 5 and 7 stay micro.
+    // The meso links use the IDM diagram of the micro vehicles' own constants (one calibration).
     private val flowDiagram = new IdmFlux (v0 = Vehicle.vmax, tau = Vehicle.T,
                                            s0 = Vehicle.s, len = Vehicle.len, delta = Vehicle.del)
+
     private val intermediateJunc = junc.slice (1, junc.length - 1)
-    debug ("init", s"Creating route with ${intermediateJunc.length} intermediate junctions")
     private val route = Route ("Rte", numLanes, intermediateJunc, junc(0), junc.last, motion,
-                               mesoSegs = Set (0, 1, 3, 4, 6), flowDiagram = Some (flowDiagram))
-    debug ("init", s"Route created with ${route.pathway.length} pathways")
+                               mesoSegs = MESO_SEGS, flowDiagram = Some (flowDiagram))
 
-    // L5 does not exist from offR_merge to onR_merge1 (segments 3-4): do not draw it there
-    private val outer = numLanes - 1
-    for s <- offJunc until rampJoinSeg(0) do
-        route.pathway(outer).seg(s).visible = false
-        if route.mesoLink(outer)(s) != null then route.mesoLink(outer)(s).visible = false
+    // Physics runs on the real GPS lengths, micro lanes and meso links alike.
+    for l <- 0 until numLanes; s <- 0 until numSegments do
+        route.pathway(l).seg(s).length = RedwoodCreekConfig.segmentLengthsM(s)
+        if route.mesoLink(l)(s) != null then route.mesoLink(l)(s).length = RedwoodCreekConfig.segmentLengthsM(s)
 
-    // Sinks: sinkMain past sensor5, sinkOff at the end of the off-ramp
+    // Merge zone of L5 before Whipple off (Route's merge-lane rule), zipper at its lane end (micro)
+    route.setMergeLayout (auxLane, RedwoodCreekConfig.auxSegs, RedwoodCreekConfig.zoneSegs, RedwoodCreekConfig.SPREAD_DK,
+                          RedwoodCreekConfig.SPREAD_WINDOW, RedwoodCreekConfig.B_SAFE, zip = true)
+
+    // Draw L5 only where it exists (drawing only)
+    for s <- 0 until numSegments if ! RedwoodCreekConfig.l5Segs.contains (s) do
+        route.pathway(auxLane).seg(s).visible = false
+        if route.mesoLink(auxLane)(s) != null then route.mesoLink(auxLane)(s).visible = false
+
     private val (x0, y0) = (aniCoords_Main.last._1 - 100.0, aniCoords_Main.last._2 - 100.0)
-    private val offEnd   = RedwoodCreekConfig.getOffRampEnd ((w, h))
     private val sinks = Sink.group ((0, 0),
         ("sinkMain", (x0.toInt, y0.toInt)),
-        ("sinkOff",  offEnd)
-    )
+        ("sinkOff",  RedwoodCreekConfig.getOffRampEnd ((w, h))))
 
-    // Mainline sources - builder creates based on numLanes (no hardcoded lane count)
-    debug ("init", "Building mainline sources...")
-    private val mainlineSources: List [VSource] = builder.buildMainlineSources (
-        this, () => Car (), route, "vsrcML", iArrivalRV
-    )
-    debug ("init", s"Created ${mainlineSources.length} mainline sources")
+    private val mainlineSources: List [VSource] = builder.buildMainlineSources (this, () => Car (), route, "vsrcML", iArrivalRV)
+    private val rampSources: List [VSource]     = builder.buildRampSources (this, () => Car (), centerPos, offsets)
+    private val sources: List [VSource]         = mainlineSources ++ rampSources
 
-    // Ramp sources - builder creates one per on-ramp, uses per-ramp distribution from config
-    debug ("init", "Building ramp sources...")
-    private val rampSources: List [VSource] = builder.buildRampSources (
-        this, () => Car (), centerPos, offsets
-    )
-    debug ("init", s"Created ${rampSources.length} ramp sources")
-
-    private val sources: List [VSource] = mainlineSources ++ rampSources
-
-    // Micro ramps: on-ramps from the builder; the off-ramp runs from offR_sensor to sinkOff
-    debug ("init", "Building ramps...")
+    // Ramps stay micro: they feed or leave micro segments
     private val ramps: Array [Ramp] = builder.buildRamps (motion, rampSources, ramp_sensors)
     private val offRamp = new Ramp ("offRamp1", offRamp_sensor, sinks(1), motion, RampMode.Off, false, 0.0, 0.0)
-    debug ("init", s"Created ${ramps.length} on-ramps and 1 off-ramp")
+    for r <- ramps :+ offRamp do r.lane.length = RedwoodCreekConfig.RAMP_M   // physics in metres, not drawn pixels
 
-    // Register components
-    debug ("init", "Registering components with model...")
     addComponents (sources, junc.toList ++ ramp_sensors.toList :+ offRamp_sensor, sinks, ramps.toList :+ offRamp,
                    route.mesoLink.flatten.filter (_ != null).toList)
     route.pathway.foreach (addComponent (_))
-    debug ("init", "Component registration complete")
-
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     // Car entity
@@ -210,59 +204,65 @@ class RedwoodCreek101_withMeso (name: String = "RedwoodCreek101_withMeso", reps:
 
     case class Car () extends Vehicle ("c", this):
 
-        private var inMicro = false                         // true while the car is in a micro pathway
+        private var inMicro = false                          // true while the car is in a micro pathway
+        private var exiting = false                          // drawn at the start of the merge zone (L5 only)
 
         override def act (): Unit =
-            if subtype < numLanes then
-                // Mainline entry - subtype 0 until numLanes
+            if subtype < numLanes then                           // mainline entry, subtype = lane
                 laneID = subtype
-                debug ("Act::: ", s"For $this actor in: lane: ${this.laneID}: LaneID Assigned")
-                driveHighway ()
-            else
-                // Ramp entry - subtype numLanes, numLanes+1, ...
+                junc(0).jump ()
+                driveHighway (0)
+            else                                                 // on-ramp entry
                 laneID = numLanes - 1
-                debug ("Act::: ", s"For $this actor in: lane: ${this.laneID}: LaneID Assigned")
                 val onRamp = ramps(subtype - numLanes)
                 driveRamp (onRamp)
-                driveHighway ()
+                driveHighway (rampJoinSeg(subtype - numLanes))
         end act
 
-        private def driveHighway (): Unit =
-            val joinSeg = if subtype < numLanes then 0 else rampJoinSeg(subtype - numLanes)
-
-            if subtype >= numLanes then junc(joinSeg).jump ()
-            else junc(0).jump ()
-
-            // On-ramp cars join downstream of the diverge, so they never meet it
-            val divergeSeg = if joinSeg < offJunc then offJunc else highway_length
-            driveSegments (joinSeg, divergeSeg)
-
-            // L5 ends at offR_merge: an L5 car exits with share p(k), otherwise it merges into L4
-            val inOuterLane = divergeSeg == offJunc && laneID == numLanes - 1
-            if inOuterLane && rand.gen < exitFraction (getCurrentRow (director.clock) min (nt - 1)) then
-                leaveMicro ()                               // leave the mainline at offR_merge
+        /** Drive from `joinSeg` to a sink (as RedwoodCreek101).  A ramp car joins L5's
+         *  micro pathway at its junction; `driveSegments` joins the micro pathway when a
+         *  micro segment comes next.
+         */
+        private def driveHighway (joinSeg: Int): Unit =
+            if joinSeg > 0 then
+                junc(joinSeg).jump ()                            // cross the merge junction
+                ramps(subtype - numLanes).removeFromAlist (this) // leave the ramp only now: cars behind line up on it
+                laneID = auxLane                                 // join L5
+                val carAhead = route.pathway(laneID).mergeLeaderAt (joinSeg)
+                route.pathway(laneID).joinAt (this, carAhead, joinSeg)
+                velocity = route.insertionSpeed (this, joinSeg)  // enter at the main road speed
+                inMicro = true
+            end if
+            val meetsDiverge = joinSeg < offJunc
+            if meetsDiverge then driveSegments (joinSeg, offJunc)
+            if meetsDiverge && exiting then
+                leaveMicro ()                                    // leave the mainline at Whipple off
                 driveRamp (offRamp)
                 sinks(1).leave ()
             else
-                if inOuterLane then                         // through car: move to L4 (driveSegments joins it)
-                    leaveMicro ()                           // leave L5 before laneID changes
-                    laneID = numLanes - 2
-                end if
-                driveSegments (divergeSeg, highway_length)
+                val from = if meetsDiverge then offJunc else joinSeg
+                driveSegments (from, highway_length)
                 leaveMicro ()
                 sinks.head.leave ()
             end if
         end driveHighway
 
-        /** Drive segments [from, to): meso links or micro pathway, counting at each PeMS sensor junction.
-         *  A ramp car never changes lane: it stays in L5 up to sensor5, the last sensor (as micro).
+        /** Drive segments [from, to): meso links or micro pathway, counting at each PeMS
+         *  sensor junction.  Lane rules as RedwoodCreek101 (meso: `mergeLaneMove`).
          */
         private def driveSegments (from: Int, to: Int): Unit =
             cfor (from, to) { seg =>
-                if route.mesoSegs.contains (seg) then    // Meso link for this segment
-                    leaveMicro ()                        // leave the micro lane BEFORE choosing a lane
-                    route.pathway.foreach (_.countToMeso (this))   // micro -> meso handoff, counted by the lane left
-                    if seg > 0 && subtype < numLanes then laneID = route.rampLaneMove (this, seg)   // ramp cars stay in L5 (same as micro)
+                val inL5 = laneID == auxLane
+                if inL5 && seg == zoneStart then
+                    val row = getCurrentRow (director.clock) min (nt - 1)
+                    exiting = rand.gen < exitFraction(row)
+                end if
+                val followOnly = seg == 0 || (inL5 && (exiting || ! RedwoodCreekConfig.mergeSegs.contains (seg)))
+                if route.mesoSegs.contains (seg) then            // meso link for this segment
+                    leaveMicro ()                                // leave the micro lane BEFORE choosing a lane
+                    route.pathway.foreach (_.countToMeso (this)) // micro -> meso handoff, counted by the lane left
+                    if ! followOnly then laneID = route.mergeLaneMove (this, seg)   // spread (Route)
+                    route.passLaneEnd (this, seg)                // wake a car waiting at a micro lane end just behind
                     route.mesoLink(laneID)(seg).move ()
                 else
                     if ! inMicro then
@@ -270,17 +270,14 @@ class RedwoodCreek101_withMeso (name: String = "RedwoodCreek101_withMeso", reps:
                         route.pathway(laneID).joinAt (this, carAhead, seg)
                         inMicro = true
                     end if
-
-//                  route.driveSegment (this, seg)            // MOBIL ON: lane choice + car-follow this segment
-//                  route.pathway(laneID).seg(seg).move ()    // MOBIL OFF: no lane changes (swap with the line above)
-                    if subtype >= numLanes then route.pathway(laneID).seg(seg).move ()   // ramp car: stays in L5
-                    else route.driveSegmentSimple (this, seg)      // SIMPLE: ramp-lane rule (Route.rampLaneMove)
+                    if followOnly then route.pathway(laneID).seg(seg).move ()   // L5 outside the zone, exiting car
+                    else route.driveSegmentMerge (this, seg)                     // merge zone, rule 1, spread, zipper (Route)
                 end if
-
                 if junc(seg + 1).name.startsWith ("sensor") then
+                    require (laneID < numLanes - 1 || junc(seg + 1).name != RedwoodCreekConfig.LANE4_SENSOR,
+                             s"$this is in L5 at ${junc(seg + 1).name}")
                     if route.mesoSegs.contains (seg) then
-                        val link = route.mesoLink(laneID)(seg)
-                        junc(seg + 1).jump (Some (link.density))
+                        junc(seg + 1).jump (Some (route.mesoLink(laneID)(seg).density))
                     else junc(seg + 1).jump ()
             }
         end driveSegments
@@ -297,60 +294,44 @@ class RedwoodCreek101_withMeso (name: String = "RedwoodCreek101_withMeso", reps:
             val r = comp.asInstanceOf [Ramp]
             val carAhead = r.getLast
             r.addToAlist (this, carAhead)
-
             if r.mode == RampMode.On then
                 r.lane.move ()
+                disp = min (disp, r.lane.length)            // stand AT the ramp end (the last step overshoots)
                 r.to.asInstanceOf [Junction].jump ()
-            else                                            // off-ramp: count the exit at offR_sensor, then drive off
+            else                                                 // off-ramp: count the exit at the diverge, then drive off
                 r.from.asInstanceOf [Junction].jump ()
                 r.lane.move ()
             end if
-
-            r.removeFromAlist (this)
+            if r.mode == RampMode.Off then r.removeFromAlist (this)    // an on-ramp car leaves its ramp on entering L5
         end driveRamp
 
     end Car
 
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    // RowTimeLoader data access methods - delegates to companion object helpers
+    // RowTimeLoader data access and CalRouteReadings (as RedwoodCreek101)
     //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
-    /** Get number of time rows in loaded data. */
     def getDataDimension: Int = nt
 
-    /** Get inter-arrival time (mu) - delegates to RowTimeLoader companion object. */
-    def getMuForSource(sourceIdx: Int): VectorD =
-        RowTimeLoader.getMuForSourceDefault(mainlineArrivalSources, rampArrivalSources,
-                                             numLanes, nt, sourceIdx)
+    def getMuForSource (sourceIdx: Int): VectorD =
+        RowTimeLoader.getMuForSourceDefault (mainlineArrivalSources, rampArrivalSources, numLanes, nt, sourceIdx)
 
-    /** Anchor-sensor speed matrix -- read once per run with the demand's 5-lane layout. */
     private val anchorSpeed = PeMSDataHelper.loadMainlineSensor (demand, 0, demand.window, demand.layout)._2
 
-    /** Get speed matrix. */
-    def getSpeedMatrix(): MatrixD = anchorSpeed
+    def getSpeedMatrix (): MatrixD = anchorSpeed
 
-    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    // Public accessors for calibration
-    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-
-    /** Get junctions array for calibration/validation */
-    def getJunctions: Array[Junction] = junc
-
-    /** Get PeMS-to-junction mapping indices */
-    def getPemsSensorIndices: Array[Int] = pemsToJunc
-
-    /** Get demand configuration */
-    def getDemandConfig: PeMSDemand = demand
-
-    /** Get dynamics configuration (car-following model, solver, params) */
+    def getJunctions: Array [Junction]   = junc
+    /** All 5 sensors (sensor3 has 4 lanes; the report takes each sensor's own lane count). */
+    def getPemsSensorIndices: Array [Int] = pemsToJunc
+    def getDemandConfig: PeMSDemand       = demand
     def getDynamicsConfig: DynamicsConfig = dynamics
 
-    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    // Finish
-    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-
+    /** Report: the PeMS validation report on all 5 sensors; sensor3 shows its 4 lanes.
+     */
     override def fini (rep: Int): Unit =
-        println (s"exits: sinkOff = ${sinks(1).durationStat.num}, sinkMain = ${sinks.head.durationStat.num}")
+        val report = SimulationReport.fromJunctions (junc, pemsToJunc, demand)
+        report.report ()
+        println (s"exits: sinkMain = ${sinks.head.durationStat.num}, sinkOff = ${sinks(1).durationStat.num}")
         super.fini (rep)
     end fini
 

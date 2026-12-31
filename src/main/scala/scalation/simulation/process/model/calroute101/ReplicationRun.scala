@@ -300,7 +300,7 @@ private class ReplicationResults (val label: String):
         val n = rows.size.toDouble
         val nSensors = sumFlow.length
         val mean = new SimulationReport (sumFlow.map (_ / n), sumSpeed.map (_ / n), sumDensity.map (_ / n),
-                                         demand, nSensors, sumFlow(0).dim2, sumFlow(0).dim)
+                                         demand, nSensors, sumFlow(0).dim)
         mean.exportCSV (s"$folder/${label}_mean_validation_data.csv")
     end write
 

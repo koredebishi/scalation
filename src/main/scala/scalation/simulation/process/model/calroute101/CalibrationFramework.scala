@@ -14,11 +14,13 @@ package process
 package model
 package calroute101
 
-import scalation.{banner, gauge}
+import scalation.{banner, gauge, EasyWriter}
 import scalation.simulation.process.{Model, Vehicle}
 import scalation.mathstat.{FunctionV2S, VectorD}
 import scalation.simulation.process.config.{CarFollowingModel, CFParams, DynamicsConfig, ODESolverType, PeMSDemand}
 import scalation.simulation.process.model.calrouteMix101.CalRouteMix101_3
+import scalation.simulation.process.model.i210wga.{I210WGA, I210WGA_fullMeso}
+import scalation.simulation.process.model.redwood101.{RedwoodCreek101, RedwoodCreek101_fullMeso}
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 /** Trait for simulation models that can be calibrated through optimization.
@@ -179,26 +181,28 @@ object CalibrationDefaults:
     /** Literature-standard starting point for IDM parameters */
     val literatureParams: VectorD = VectorD(2.0, 1.0, -1.5, 1.5, 0.6)
     
-    /** Empirically validated starting point for CalRoute101 (from SPSA results) */
-    val empiricalParams: VectorD = VectorD(5.0, 4.0, -2.0, 3.0, 0.5)
-    
-    // Tight bounds centered on IDM empirical defaults (ANNSIM 2026 validated: s=5, a=4, b=-2, T=3, τ=0.5)
-    // Also covers Gipps defaults (s=2, a=1.5, b=-3, T=1, τ=0.67)
-    // Rationale: previous wide bounds (s up to 8, b up to -0.5) allowed physically unrealistic
-    // parameter combinations that distorted flow counts. These tighter bounds keep the optimizer
-    // in the physically meaningful region while still allowing meaningful speed improvement.
+    /** Starting point: the values every current run uses (`Vehicle.def_prop`, `CFParams.idmDefault`) */
+    val empiricalParams: VectorD = VectorD(2.0, 4.0, -2.0, 1.0, 0.5)
+
+    // Bounds set Dec 2026 for the PADS calibration (micro: s₀, a, b, T; meso: s₀, T).
     //
-    //   s₀ (min gap):      3.0 - 7.0 m    (±2m around IDM default=5; covers Gipps=2 at lower edge)
-    //   amax (max accel):  1.0 - 5.0 m/s² (physical: 1-5 m/s²; IDM=4, Gipps=1.5)
-    //   bmax (decel):     -3.5 - -0.8 m/s² (must brake meaningfully; IDM=-2, Gipps=-3)
-    //   T (headway):       0.8 - 4.0 s    (literature: 0.8-4s; IDM=3, Gipps=1)
-    //   τ (reaction):      0.3 - 1.2 s    (human reaction time: 0.3-1.2s; IDM=0.5, Gipps=0.67)
+    //   s₀ (min gap):      1.0 - 4.0 m    (published 1.44-2.0: Treiber et al. 2000; Treiber & Kesting 2014)
+    //   amax (max accel):  3.0 - 4.5 m/s² (a sweep, runASweep: a in 3-4 moves station fitness < 1%;
+    //                                      a = 2.0 on I-210 GA jumps fitness 8% and triples run time.
+    //                                      Published 0.73-1.46 lie below this box: a model limitation, stated)
+    //   bmax (decel):     -3.0 - -0.5 m/s² (published 0.63-3.0)
+    //   T (headway):       0.8 - 2.0 s    (published 1.2-1.8; current 1.0)
+    //   τ:                 fixed at 0.5 s (it is the integration step `dt`, Dynamics.scala, not a driver parameter)
+    //
+    // Previous bounds (Feb 2026, excluded the s₀ = 2 every run uses):
+    // val lowerBounds: VectorD = VectorD(3.0, 1.0, -3.5, 0.8, 0.3)
+    // val upperBounds: VectorD = VectorD(7.0, 5.0, -0.8, 4.0, 1.2)
 
-    /** Parameter lower bounds - tight, physically grounded (Feb 2026) */
-    val lowerBounds: VectorD = VectorD(3.0, 1.0, -3.5, 0.8, 0.3)
+    /** Parameter lower bounds [s₀, amax, bmax, T, τ] */
+    val lowerBounds: VectorD = VectorD(1.0, 3.0, -3.0, 0.8, 0.5)
 
-    /** Parameter upper bounds - tight, physically grounded (Feb 2026) */
-    val upperBounds: VectorD = VectorD(7.0, 5.0, -0.8, 4.0, 1.2)
+    /** Parameter upper bounds [s₀, amax, bmax, T, τ] */
+    val upperBounds: VectorD = VectorD(4.0, 4.5, -0.5, 2.0, 0.5)
 
     // Previous wide bounds (kept for reference, DO NOT reuse - caused flow degradation):
     // val lowerBounds: VectorD = VectorD(1.0, 0.8, -4.0, 0.8, 0.2)
@@ -235,6 +239,55 @@ object CalibrationDefaults:
               upper: VectorD = upperBounds): VectorD =
         VectorD(for i <- params.indices yield math.max(lower(i), math.min(upper(i), params(i))))
 
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Meso box: meso uses only s₀ and T (IdmFlux equilibrium), so amax, bmax and τ are
+     *  fixed at the start values (lower = upper) and only s₀ and T are searched.
+     */
+    val mesoLowerBounds: VectorD = VectorD(lowerBounds(0), empiricalParams(1), empiricalParams(2), lowerBounds(3), empiricalParams(4))
+    val mesoUpperBounds: VectorD = VectorD(upperBounds(0), empiricalParams(1), empiricalParams(2), upperBounds(3), empiricalParams(4))
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Indices of the searched parameters (upper > lower); the others stay fixed at
+     *  their bound (micro: τ, the integration step).
+     *  @param lower  the lower bounds
+     *  @param upper  the upper bounds
+     */
+    def freeIdx (lower: VectorD = lowerBounds, upper: VectorD = upperBounds): Array [Int] =
+        lower.indices.filter (i => upper(i) > lower(i)).toArray
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Real parameter vector [s₀, amax, bmax, T, τ] from a point u in [0, 1]^(free parameters):
+     *  x_i = lower_i + u_j * (upper_i - lower_i), u_j clamped to [0, 1]; fixed parameters at their bound.
+     *  @param u      the scaled free parameters
+     *  @param lower  the lower bounds
+     *  @param upper  the upper bounds
+     */
+    def toReal (u: VectorD, lower: VectorD = lowerBounds, upper: VectorD = upperBounds): VectorD =
+        val x = lower.copy
+        for (i, j) <- freeIdx (lower, upper).zipWithIndex do
+            val uj = math.max (0.0, math.min (1.0, u(j)))
+            x(i) = lower(i) + uj * (upper(i) - lower(i))
+        x
+    end toReal
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** Scaled free parameters u in [0, 1]^(free parameters) of a real parameter vector x.
+     *  @param x      the real parameters [s₀, amax, bmax, T, τ]
+     *  @param lower  the lower bounds
+     *  @param upper  the upper bounds
+     */
+    def toUnit (x: VectorD, lower: VectorD = lowerBounds, upper: VectorD = upperBounds): VectorD =
+        VectorD (freeIdx (lower, upper).map (i => (x(i) - lower(i)) / (upper(i) - lower(i))))
+
+    //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+    /** The objective on scaled free parameters: maps u back to real values, then runs `func`.
+     *  @param func   the objective in real parameter units
+     *  @param lower  the lower bounds
+     *  @param upper  the upper bounds
+     */
+    def unitObjective (func: FunctionV2S, lower: VectorD = lowerBounds, upper: VectorD = upperBounds): FunctionV2S =
+        (u: VectorD) => func (toReal (u, lower, upper))
+
 end CalibrationDefaults
 
 
@@ -251,25 +304,18 @@ enum CalRouteVariant:
 end CalRouteVariant
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-/** Calibration adapter for CalRoute101_3 model.
- *  Implements CalibratableModel trait to enable optimization.
- *  @param animating  whether to animate
- *  @param variant    which model to build: CalRoute101_3 (Micro), CalRoute101_3_withMeso (Mixed),
- *                    CalRoute101_3_fullMeso (FullMeso) or CalRouteMix101_3 (OsmMix)
+/** Calibration adapter for any corridor model that provides `CalRouteReadings`.
+ *  Each `applyParameters` sets the IDM parameters, then builds a fresh model.
+ *  @param build  builds one model (e.g. () => new RedwoodCreek101 (animating = false))
  */
-class CalibrateCalRoute101_3 (animating: Boolean = false, variant: CalRouteVariant = CalRouteVariant.Micro)
-      extends CalibratableModel:
+class CalibrateCorridor (build: () => Model & CalRouteReadings) extends CalibratableModel:
 
     private var model: Model & CalRouteReadings = null
     private var hasRun = false
 
     def applyParameters(params: VectorD): Unit =
         Vehicle.setProps(Vehicle.setParams(params))
-        model = variant match
-            case CalRouteVariant.Micro    => new CalRoute101_3 (animating = animating)
-            case CalRouteVariant.Mixed    => new CalRoute101_3_withMeso (animating = animating)
-            case CalRouteVariant.FullMeso => new CalRoute101_3_fullMeso (animating = animating)
-            case CalRouteVariant.OsmMix   => new CalRouteMix101_3 (animating = animating, autoRun = false)
+        model = build ()
         hasRun = false
     end applyParameters
     
@@ -280,15 +326,7 @@ class CalibrateCalRoute101_3 (animating: Boolean = false, variant: CalRouteVaria
         model.waitFinished()
     end runSimulation
     
-    def computeFitness(): Double =
-        require (hasRun, "run the simulation before computing fitness")
-        val report = SimulationReport.fromJunctions(
-            model.getJunctions,
-            model.getPemsSensorIndices,
-            model.getDemandConfig
-        )
-        report.fitness()
-    end computeFitness
+    def computeFitness(): Double = getReport().fitness()
 
     /** Get the simulation report for detailed output/export */
     def getReport(): SimulationReport =
@@ -316,6 +354,20 @@ class CalibrateCalRoute101_3 (animating: Boolean = false, variant: CalRouteVaria
     /** Shutdown the model */
     def shutDown(): Unit = Model.shutdown()
 
+end CalibrateCorridor
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** Calibration adapter for the CalRoute101_3 (Donald Doyle) model variants.
+ *  @param animating  whether to animate
+ *  @param variant    which model to build: CalRoute101_3 (Micro), CalRoute101_3_withMeso (Mixed),
+ *                    CalRoute101_3_fullMeso (FullMeso) or CalRouteMix101_3 (OsmMix)
+ */
+class CalibrateCalRoute101_3 (animating: Boolean = false, variant: CalRouteVariant = CalRouteVariant.Micro)
+      extends CalibrateCorridor (() => variant match
+          case CalRouteVariant.Micro    => new CalRoute101_3 (animating = animating)
+          case CalRouteVariant.Mixed    => new CalRoute101_3_withMeso (animating = animating)
+          case CalRouteVariant.FullMeso => new CalRoute101_3_fullMeso (animating = animating)
+          case CalRouteVariant.OsmMix   => new CalRouteMix101_3 (animating = animating, autoRun = false))
 end CalibrateCalRoute101_3
 
 
@@ -380,11 +432,249 @@ private def evalRun (variant: CalRouteVariant): Unit =
 end evalRun
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** One-at-a-time sweep of the IDM maximum acceleration `a` on the three micro
+ *  corridors, to see whether the station-level fitness responds to `a` at all.
+ *  The other IDM parameters stay at `CFParams.idmDefault`.  Every model starts its
+ *  random streams from the fixed seed table, so two points differ only in `a`
+ *  (plus, on corridors with off-ramps, exit draws that follow the order cars arrive).
+ *  Today's `a` runs twice as a repeat check.  `a` steps downward and every corridor
+ *  runs at one `a` before the next: low `a` runs far longer (a = 0.5 on Donald Doyle
+ *  did not finish in 26 min), so the slow points come last.  One row per run goes to
+ *  log/simulation/a_sweep.csv, flushed after each run so a cut-short sweep keeps its rows.
+ *  > runMain scalation.simulation.process.model.calroute101.runASweep
+ */
+@main def runASweep (): Unit =
+    val aToday  = CFParams.idmDefault.amax
+    val aValues = Array (aToday, aToday, 3.0, 2.5, 2.0, 1.5, 1.0, 0.75, 0.5)
+    val corridors: List [(String, () => Model & CalRouteReadings)] = List (
+        ("donalddoyle", () => new CalRoute101_3 (animating = false)),
+        ("i210wga",     () => new I210WGA (animating = false)),
+        ("redwood",     () => new RedwoodCreek101 (animating = false)))
+    val base   = CFParams.idmDefault.toVector                              // [s0, amax, bmax, T, tau]
+    val aIndex = 1
+
+    val out = new EasyWriter ("simulation", "a_sweep.csv")
+    out.println ("corridor,a,fitness,flowNRMSE,speedNRMSE,runSec")
+    out.flush ()
+
+    for a <- aValues; (corridor, makeModel) <- corridors do
+        val params = base.copy
+        params(aIndex) = a
+        Vehicle.setProps (Vehicle.setParams (params))
+
+        var model: Model & CalRouteReadings = null
+        val runMs = gauge { model = makeModel (); model.simulate (); model.waitFinished () }
+
+        val report = SimulationReport.fromJunctions (model.getJunctions, model.getPemsSensorIndices, model.getDemandConfig)
+        val vr     = report.validate ()
+        val row    = f"$corridor,$a%.2f,${vr.fitness}%.5f,${vr.avgFlowNRMSE}%.5f,${vr.avgSpeedNRMSE}%.5f,${runMs / 1000}%.1f"
+        println (s"[a sweep] $row")
+        out.println (row)
+        out.flush ()
+    end for
+
+    out.close ()
+    Model.shutdown ()
+end runASweep
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 //  OPTIMIZER RUNNERS - Live implementations for CalRoute101_3
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 import scalation.optimization.{SPSA, SPSA_Mo, NelderMeadSimplex2, DifferentialEvolution, GeneticAlgorithm, GSRS_TTS}
-import scalation.random.{Uniform, Variate}
+import scalation.random.{Bernoulli, Uniform, Variate}
+
+// SPSA gains in scaled units (each free parameter's range = 1)
+private val SPSA_C            = 0.05    // perturbation c: 5% of each range.  ASSUMPTION: the score has no random
+                                        // noise (Spall's c = noise sd) but moves in small jumps as event order
+                                        // shifts (runASweep), so c must see past them and stay inside the box
+private val SPSA_STEP         = 0.05    // desired first move: 5% of each range (Spall's "initial desired magnitude")
+private val SPSA_GAIN_SAMPLES = 2       // gradient estimates at the start that set a (2 runs each)
+private val SPSA_GAIN_STREAM  = 1       // random stream of the gain-selection directions (SPSA.solve uses 0)
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** Run SPSA on the free calibration parameters scaled to [0, 1], with Spall's gains.
+ *  Scaling: the parameters have very different ranges, and Spall (1998, APL Tech. Digest)
+ *  scales the gain by their relative magnitudes; here every range becomes [0, 1].
+ *  Gains (Spall's gain selection, gainsSPSA 1999): alpha 0.602, gamma 0.101, A = 10% of
+ *  the iterations, c = SPSA_C, and a = SPSA_STEP * (A + 2)^alpha / mean |ĝ0|, so the first
+ *  step (k = 1 in `SPSA.solve`) moves about SPSA_STEP of each range.  ĝ0 is averaged over
+ *  SPSA_GAIN_SAMPLES gradient estimates at the start point: 2 * SPSA_GAIN_SAMPLES extra runs.
+ *  @param unitFunc  the objective on the scaled free parameters (`CalibrationDefaults.unitObjective`)
+ *  @param start     the start point in real units [s₀, amax, bmax, T, τ]
+ *  @param maxIter   the SPSA iterations
+ *  @param lower     the lower bounds (lower = upper fixes a parameter)
+ *  @param upper     the upper bounds
+ *  @return (best fitness, best parameters in real units, gains [alpha, gamma, A, a, c, mean |ĝ0|])
+ */
+private def solveSPSAUnit (unitFunc: FunctionV2S, start: VectorD, maxIter: Int,
+                           lower: VectorD = CalibrationDefaults.lowerBounds,
+                           upper: VectorD = CalibrationDefaults.upperBounds): (Double, VectorD, VectorD) =
+    val n  = CalibrationDefaults.freeIdx (lower, upper).length
+    val u0 = CalibrationDefaults.toUnit (start, lower, upper)
+
+    val alpha = 0.602                                                       // Spall (1998)
+    val gamma = 0.101
+    val bigA  = 0.1 * maxIter                                               // ~10% of the iterations
+    val c1    = SPSA_C / math.pow (2.0, gamma)                              // c_k at k = 1, as SPSA.solve uses it
+    val coin  = Bernoulli (0.5, SPSA_GAIN_STREAM)
+
+    var gSum = 0.0
+    for _ <- 0 until SPSA_GAIN_SAMPLES do
+        val delta  = VectorD (for _ <- 0 until n yield 2.0 * coin.gen - 1.0)  // ±1 per parameter
+        val yPlus  = unitFunc (u0 + delta * c1)
+        val yMinus = unitFunc (u0 - delta * c1)
+        gSum += math.abs (yPlus - yMinus) / (2.0 * c1)                      // |ĝ_i|, the same for every i since |Δ_i| = 1
+    val meanG = gSum / SPSA_GAIN_SAMPLES
+    require (meanG > 0.0, "every gain sample scored the same: the start is flat, so a cannot be set")
+    val a = SPSA_STEP * math.pow (bigA + 2.0, alpha) / meanG
+    println (f"[SPSA gains] alpha $alpha, gamma $gamma, A $bigA%.1f, a $a%.5f, c $SPSA_C (scaled units; mean |g0| $meanG%.4f)")
+
+    val spsa = new SPSA (unitFunc, maxIter, checkCon = true, lower = new VectorD (n), upper = VectorD.one (n))
+    spsa.reset (VectorD (alpha, gamma, bigA, a, SPSA_C))
+    spsa.setVerbose (1)
+    spsa.setPrintEvery (5)
+    val (fBest, uBest) = spsa.solve (u0)
+    val gains          = VectorD (alpha, gamma, bigA, a, SPSA_C, meanG)
+    (fBest, CalibrationDefaults.toReal (uBest, lower, upper), gains)
+end solveSPSAUnit
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** The scaled objective, logging one CSV row per model run: eval number, real and
+ *  scaled parameters, fitness, average and per-sensor station NRMSE, run time.
+ *  The row is flushed at once, so a run cut short keeps its rows.  Eval 0 is the
+ *  start point; then `solveSPSAUnit` runs 2 * SPSA_GAIN_SAMPLES gain runs and, per
+ *  iteration, x + c·Δ, x − c·Δ and the new point (the plot script derives the phase).
+ *  @param adapter  the calibration adapter (its report is read after each run)
+ *  @param opt      the optimizer wrapper around `adapter`
+ *  @param lower    the lower bounds
+ *  @param upper    the upper bounds
+ *  @param out      the CSV writer
+ */
+private def loggedUnitObjective (adapter: CalibrateCorridor, opt: ModelOptimizer,
+                                 lower: VectorD, upper: VectorD, out: EasyWriter): FunctionV2S =
+    var evalNo     = 0
+    var headerDone = false
+    (u: VectorD) =>
+        val x          = CalibrationDefaults.toReal (u, lower, upper)
+        val uFull      = CalibrationDefaults.toUnit (x, lower, upper)
+        val (fit, ms)  = timed { opt.func (x) }
+        val vr         = adapter.getReport ().validate ()
+        val nS         = vr.sensors.length
+        if ! headerDone then
+            val sCols = (1 to nS).map (k => s"S${k}_flow") ++ (1 to nS).map (k => s"S${k}_speed")
+            val uCols = CalibrationDefaults.freeIdx (lower, upper).map (i => s"u_${CALIB_NAMES(i)}")
+            out.println ((Seq ("eval") ++ CALIB_NAMES ++ uCols ++ Seq ("fitness", "flowNRMSE", "speedNRMSE") ++ sCols :+ "runSec").mkString (","))
+            headerDone = true
+        val flows  = vr.sensors.map (sv => f"${sv.flowMetrics.nrmse}%.4f")
+        val speeds = vr.sensors.map (sv => f"${sv.speedMetrics.nrmse}%.4f")
+        val row    = Seq (evalNo.toString) ++ x.toSeq.map (v => f"$v%.5f") ++ uFull.toSeq.map (v => f"$v%.5f") ++
+                     Seq (f"$fit%.5f", f"${vr.avgFlowNRMSE}%.5f", f"${vr.avgSpeedNRMSE}%.5f") ++ flows ++ speeds :+ f"${ms / 1000}%.1f"
+        out.println (row.mkString (","))
+        out.flush ()
+        evalNo += 1
+        fit
+end loggedUnitObjective
+
+private val CALIB_NAMES = Array ("s0", "a", "b", "T", "tau")              // order of [s₀, amax, bmax, T, τ]
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** One SPSA calibration of one model, logged to log/simulation/<folder>/calibration/
+ *  (the folder must exist): spsa_<label>_evals.csv (every run), spsa_<label>_summary.txt
+ *  (gains, best point), spsa_<label>_final_report.txt and _final_data.csv (the best point).
+ *  @param folder   the corridor folder under log/simulation/ (e.g. "donalddoyle")
+ *  @param label    "micro" or "meso"
+ *  @param build    builds one model
+ *  @param lower    the lower bounds (lower = upper fixes a parameter)
+ *  @param upper    the upper bounds
+ *  @param maxIter  the SPSA iterations
+ */
+private def calibrateLogged (folder: String, label: String, build: () => Model & CalRouteReadings,
+                             lower: VectorD, upper: VectorD, maxIter: Int): Unit =
+    val dir     = s"$folder/calibration"
+    val start   = CalibrationDefaults.empiricalParams
+    val adapter = new CalibrateCorridor (build)
+    val opt     = new ModelOptimizer (adapter)
+    val evals   = new EasyWriter ("simulation", s"$dir/spsa_${label}_evals.csv")
+    val logged  = loggedUnitObjective (adapter, opt, lower, upper, evals)
+    banner (s"SPSA $maxIter - $folder $label")
+    println (s"[calib] started $folder $label")
+
+    logged (CalibrationDefaults.toUnit (start, lower, upper))              // eval 0: the start point
+    val ((fBest, xBest, gains), ms) = timed { solveSPSAUnit (logged, start, maxIter, lower, upper) }
+    evals.close ()
+
+    val summary = new EasyWriter ("simulation", s"$dir/spsa_${label}_summary.txt")
+    summary.println (s"SPSA calibration: $folder $label, $maxIter iterations, fitness 0.2 flow + 0.8 speed NRMSE (station level)")
+    summary.println (s"lower bounds  [s0, a, b, T, tau]: $lower")
+    summary.println (s"upper bounds  [s0, a, b, T, tau]: $upper")
+    summary.println (s"start         [s0, a, b, T, tau]: $start")
+    summary.println (f"gains (scaled units): alpha ${gains(0)}, gamma ${gains(1)}, A ${gains(2)}%.1f, a ${gains(3)}%.5f, c ${gains(4)}, mean |g0| ${gains(5)}%.4f")
+    summary.println (f"best fitness: $fBest%.5f")
+    summary.println (s"best          [s0, a, b, T, tau]: $xBest")
+    summary.println (f"duration: ${ms / 60000}%.1f min")
+    summary.close ()
+
+    val finalAdapter = new CalibrateCorridor (build)                     // the best point, full report
+    finalAdapter.applyParameters (xBest)
+    finalAdapter.runSimulation ()
+    val report = finalAdapter.getReport ()
+    report.exportReport (s"$dir/spsa_${label}_final_report.txt")
+    report.exportCSV (s"$dir/spsa_${label}_final_data.csv")
+    println (f"[calib] finished $folder $label: best fitness $fBest%.5f at $xBest")
+end calibrateLogged
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** The six calibration jobs, in run order: (log folder, label, model builder, (lower, upper)).
+ *  Micro searches s₀, amax, bmax, T; meso searches s₀, T (`CalibrationDefaults.mesoLowerBounds`).
+ */
+private val CALIB_JOBS: List [(String, String, () => Model & CalRouteReadings, (VectorD, VectorD))] =
+    val micro = (CalibrationDefaults.lowerBounds, CalibrationDefaults.upperBounds)
+    val meso  = (CalibrationDefaults.mesoLowerBounds, CalibrationDefaults.mesoUpperBounds)
+    List (("donalddoyle", "micro", () => new CalRoute101_3 (animating = false), micro),
+          ("donalddoyle", "meso",  () => new CalRoute101_3_fullMeso (animating = false), meso),
+          ("redwood",     "micro", () => new RedwoodCreek101 (animating = false), micro),
+          ("redwood",     "meso",  () => new RedwoodCreek101_fullMeso (animating = false), meso),
+          ("i210wga",     "micro", () => new I210WGA (animating = false), micro),
+          ("i210wga",     "meso",  () => new I210WGA_fullMeso (animating = false), meso))
+end CALIB_JOBS
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** SPSA 20 on micro and full meso for Donald Doyle, Redwood and I-210 GA, in that order.
+ *  Each calibration is logged by `calibrateLogged`; one that fails is reported and the
+ *  chain moves on to the next.
+ *  > runMain scalation.simulation.process.model.calroute101.runCalibrateAll_SPSA20
+ */
+@main def runCalibrateAll_SPSA20 (): Unit =
+    for (folder, label, build, (lower, upper)) <- CALIB_JOBS do
+        try calibrateLogged (folder, label, build, lower, upper, 20)
+        catch case e: Exception =>
+            println (s"[calib] FAILED $folder $label: $e")
+            e.printStackTrace ()
+    println ("[calib] all done")
+    Model.shutdown ()
+end runCalibrateAll_SPSA20
+
+//::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+/** One SPSA calibration job of an HPC array: SLURM_ARRAY_TASK_ID (1-6) picks the job
+ *  from `CALIB_JOBS` (1 DD micro, 2 DD meso, 3 Redwood micro, 4 Redwood meso,
+ *  5 GA micro, 6 GA meso).  Logs go to log/simulation/<folder>/calibration/ (see `calibrateLogged`),
+ *  which must exist.
+ *  @param maxIter  the SPSA iterations (e.g. 20 or 100)
+ *  > java -cp scalation-assembly.jar scalation.simulation.process.model.calroute101.runCalibrateJob_SPSA 20
+ */
+@main def runCalibrateJob_SPSA (maxIter: Int): Unit =
+    val taskEnv = sys.env.get ("SLURM_ARRAY_TASK_ID")
+    require (taskEnv.isDefined, "SLURM_ARRAY_TASK_ID is not set: submit with sbatch --array=1-6")
+    val task = taskEnv.get.toInt
+    require (task >= 1 && task <= CALIB_JOBS.length, s"SLURM_ARRAY_TASK_ID $task is outside 1-${CALIB_JOBS.length}")
+    require (maxIter > 0, s"maxIter $maxIter must be positive")
+
+    val (folder, label, build, (lower, upper)) = CALIB_JOBS(task - 1)
+    println (s"[calib] array task $task: $folder $label, $maxIter iterations")
+    calibrateLogged (folder, label, build, lower, upper, maxIter)
+    Model.shutdown ()
+end runCalibrateJob_SPSA
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 /** Run SPSA Optimizer
@@ -398,13 +688,7 @@ import scalation.random.{Uniform, Variate}
     
     val params = CalibrationDefaults.empiricalParams
 
-    val spsaOptimizer = new SPSA(optimizer.func, 20, checkCon = true,
-                                  lower = CalibrationDefaults.lowerBounds,
-                                  upper = CalibrationDefaults.upperBounds)
-    spsaOptimizer.setVerbose(1)
-    spsaOptimizer.setPrintEvery(5)
-
-    val (result, duration) = timed { spsaOptimizer.solve(params) }
+    val (result, duration) = timed { solveSPSAUnit (CalibrationDefaults.unitObjective (optimizer.func), params, 20) }   // scaled, Spall's gains
 
     println(s"Best Fitness: ${result._1}")
     println(s"Best Parameters: ${result._2}")
@@ -437,7 +721,8 @@ end runCalibrate_SPSA
     
     val params = CalibrationDefaults.empiricalParams
 
-    val spsa_mo_Optimizer = new SPSA_Mo(optimizer.func, 70, checkCon = true,
+    val boundedFunc = CalibrationDefaults.boundedObjective(optimizer.func)   // clamp every trial point: SPSA/GSRS evaluate x ± c·Δ unclamped
+    val spsa_mo_Optimizer = new SPSA_Mo(boundedFunc, 70, checkCon = true,
                                          lower = CalibrationDefaults.lowerBounds,
                                          upper = CalibrationDefaults.upperBounds)
     spsa_mo_Optimizer.setVerbose(1)
@@ -598,7 +883,8 @@ end runCalibrate_GA
 
     val params = CalibrationDefaults.empiricalParams
 
-    val gsrsTTSOptimizer = new GSRS_TTS(optimizer.func, 20, checkCon = true,
+    val boundedFunc = CalibrationDefaults.boundedObjective(optimizer.func)   // clamp every trial point: SPSA/GSRS evaluate x ± c·Δ unclamped
+    val gsrsTTSOptimizer = new GSRS_TTS(boundedFunc, 20, checkCon = true,
                                          lower = CalibrationDefaults.lowerBounds,
                                          upper = CalibrationDefaults.upperBounds)
     gsrsTTSOptimizer.setVerbose(1)
@@ -637,13 +923,7 @@ end runCalibrate_GSRS_TTS
     banner("ROUND 1 — SPSA (20 iterations)")
     val spsa_adapter  = new CalibrateCalRoute101_3()
     val spsa_opt      = new ModelOptimizer(spsa_adapter)
-    val spsaOptimizer = new SPSA(spsa_opt.func, 20, checkCon = true,
-                                  lower = CalibrationDefaults.lowerBounds,
-                                  upper = CalibrationDefaults.upperBounds)
-    spsaOptimizer.setVerbose(1)
-    spsaOptimizer.setPrintEvery(5)
-
-    val (spsaResult, spsaDuration) = timed { spsaOptimizer.solve(params) }
+    val (spsaResult, spsaDuration) = timed { solveSPSAUnit (CalibrationDefaults.unitObjective (spsa_opt.func), params, 20) }   // scaled, Spall's gains
 
     println(f"\nSPSA  | Best Fitness: ${spsaResult._1}%.4f | Duration: $spsaDuration%.2f s")
     println(s"SPSA  | Best Params:  ${spsaResult._2}")
@@ -662,7 +942,8 @@ end runCalibrate_GSRS_TTS
     banner("ROUND 2 — GSRS_TTS (20 iterations)")
     val tts_adapter      = new CalibrateCalRoute101_3()
     val tts_opt          = new ModelOptimizer(tts_adapter)
-    val gsrsTTSOptimizer = new GSRS_TTS(tts_opt.func, 20, checkCon = true,
+    val tts_bounded      = CalibrationDefaults.boundedObjective(tts_opt.func)   // clamp every trial point: SPSA/GSRS evaluate x ± c·Δ unclamped
+    val gsrsTTSOptimizer = new GSRS_TTS(tts_bounded, 20, checkCon = true,
                                          lower = CalibrationDefaults.lowerBounds,
                                          upper = CalibrationDefaults.upperBounds)
     gsrsTTSOptimizer.setVerbose(1)
@@ -913,13 +1194,7 @@ private def runSPSAOptimizer(startParams: VectorD): (Double, VectorD, Double) =
     val modelAdapter = new CalibrateCalRoute101_3()
     val optimizer = new ModelOptimizer(modelAdapter)
 
-    val spsaOptimizer = new SPSA(optimizer.func, 100, checkCon = true,
-                                  lower = CalibrationDefaults.lowerBounds,
-                                  upper = CalibrationDefaults.upperBounds)
-    spsaOptimizer.setVerbose(1)
-    spsaOptimizer.setPrintEvery(5)
-
-    val (result, duration) = timed { spsaOptimizer.solve(startParams) }
+    val (result, duration) = timed { solveSPSAUnit (CalibrationDefaults.unitObjective (optimizer.func), startParams, 100) }   // scaled, Spall's gains
     (result._1, result._2, duration)
 end runSPSAOptimizer
 
@@ -928,7 +1203,8 @@ private def runSPSA_MoOptimizer(startParams: VectorD): (Double, VectorD, Double)
     val modelAdapter = new CalibrateCalRoute101_3()
     val optimizer = new ModelOptimizer(modelAdapter)
 
-    val spsaMoOptimizer = new SPSA_Mo(optimizer.func, 100, checkCon = true,
+    val boundedFunc = CalibrationDefaults.boundedObjective(optimizer.func)   // clamp every trial point: SPSA/GSRS evaluate x ± c·Δ unclamped
+    val spsaMoOptimizer = new SPSA_Mo(boundedFunc, 100, checkCon = true,
                                        lower = CalibrationDefaults.lowerBounds,
                                        upper = CalibrationDefaults.upperBounds)
     spsaMoOptimizer.setVerbose(1)
@@ -1015,7 +1291,8 @@ private def runGSRS_TTSOptimizer(startParams: VectorD): (Double, VectorD, Double
     val modelAdapter = new CalibrateCalRoute101_3()
     val optimizer    = new ModelOptimizer(modelAdapter)
 
-    val gsrsTTSOptimizer = new GSRS_TTS(optimizer.func, 100, checkCon = true,
+    val boundedFunc = CalibrationDefaults.boundedObjective(optimizer.func)   // clamp every trial point: SPSA/GSRS evaluate x ± c·Δ unclamped
+    val gsrsTTSOptimizer = new GSRS_TTS(boundedFunc, 100, checkCon = true,
                                          lower = CalibrationDefaults.lowerBounds,
                                          upper = CalibrationDefaults.upperBounds)
     gsrsTTSOptimizer.setVerbose(1)
